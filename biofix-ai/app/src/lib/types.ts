@@ -1,17 +1,14 @@
-// Shapes returned by the BioFix AI server (see server/src/routes.ts).
 export type PlanId = 'free' | 'pro' | 'trainer' | 'biz' | 'org';
 export type Level = 'high' | 'medium' | 'low';
 export type SolStatus = 'ver' | 'pen' | 'rej';
 
-export interface PlanInfo { usd: number; quota: number; sell: number; teach: boolean; photo: boolean } // -1 = unlimited
+export interface PlanInfo { usd: number; quota: number; sell: number; teach: boolean; photo: boolean }
 
 export interface Me {
   user: {
     id: string; email: string;
-    /** False until the user has typed the code e-mailed to this address. */
     emailVerified: boolean;
     name: string; plan: PlanId; planUntil: string | null; billing: 'month' | 'year';
-    /** Present while a Google Play subscription is bound to the account. */
     sub: { productId: string; expiresAt: string; autoRenew: boolean } | null;
     points: number;
     ledger: { n: number; why: string; date: string }[]; usedToday: number;
@@ -28,7 +25,6 @@ export interface Me {
   isAdmin: boolean;
   demoPayments: boolean;
   billing: {
-    /** True when the server can verify Google Play purchases. */
     google: boolean;
     packageName: string;
     subs: Record<Exclude<PlanId, 'free'>, string>;
@@ -41,21 +37,16 @@ export interface AuthResult { token: string; me: Me }
 
 export interface SolutionView {
   id: string; by: string; brand: string; model: string; symptom: string; code: string; steps: string; part: string;
-  /** Always '' in lists; the card fetches the picture when it is opened (see hasPhoto). */
   photo: string; hasPhoto?: boolean; photoNote: string; ok: number; fail: number; date: string;
   ai: { v: 'consistent' | 'conflict' | 'not_covered'; note: string; safe: boolean } | null;
   status: SolStatus; mine: boolean; myVote: 'ok' | 'fail' | null; canDelete: boolean; checking: boolean;
-  /** The AI pre-check flagged a safety risk; it stays unverified until a developer clears it. */
   flagged: boolean; canReview: boolean;
 }
 
 export interface Diagnosis {
   summary: string;
-  /** The single thing to check or do first (absent in records made by older versions). */
   firstAction?: string;
-  /** What the technician could tell the assistant to narrow the diagnosis down. */
   questions?: string[];
-  /** What the supplied data (readings, log lines, photos) shows, each with its interpretation. */
   findings?: Finding[];
   confidence: Level; grounded: boolean;
   causes: { title: string; why: string; likelihood: Level }[];
@@ -66,13 +57,11 @@ export interface Diagnosis {
 
 export interface Finding { observation: string; meaning: string; status: 'normal' | 'abnormal' | 'unclear' }
 
-/** A reading that repeats in a log, or a numeric column of a table. */
 export interface Series {
   name: string; unit: string; n: number; min: number; max: number; mean: number; first: number; last: number;
   trend: 'up' | 'down' | 'flat';
 }
 
-/** What the server worked out from an attached log or table, without AI. */
 export interface DataDigest {
   kind: 'log' | 'table'; lines: number; from: string; to: string; errors: number; warnings: number;
   codes: { code: string; count: number; first: string; last: string }[];
@@ -80,24 +69,19 @@ export interface DataDigest {
   repeated: { text: string; count: number }[];
 }
 
-/** A value measured at a step and how it compares with the value the step expects. */
 export interface Reading { value: string; status: 'ok' | 'low' | 'high' | 'unknown'; deviation: number | null }
 
 export interface Source { title: string; h: string; t: string }
 
-/** A manual's explanation of an error code. */
 export interface CodeHit { code: string; text: string; device: string; title: string }
 
-/** What the knowledge base says about a fault before any AI is involved; arrives within milliseconds. */
 export interface Quick { codes: CodeHit[]; sols: SolutionView[]; docs: Source[]; data?: DataDigest | null }
 
-/** Shortcuts for a device: faults others already solved on it, and the codes its manuals define. */
 export interface QuickList {
   faults: { id: string; symptom: string; code: string; status: SolStatus }[];
   codes: { code: string; text: string }[];
 }
 
-/** One line of a streamed answer. */
 export type StreamEvent =
   | { type: 'quick'; quick: Quick }
   | { type: 'partial'; res: Diagnosis }
@@ -106,7 +90,6 @@ export type StreamEvent =
   | { type: 'error'; error: string }
   | { type: 'ping' };
 
-/** A PDF or text file attached to a fault report. */
 export interface FilePayload { name: string; mediaType: 'application/pdf' | 'text/plain'; data: string }
 
 export interface DeviceLabel { brand: string; model: string; serial: string; device: string; label: string }
@@ -117,9 +100,7 @@ export interface HistoryItem {
   codes?: CodeHit[];
   attached?: { photos: number; file: string };
   data?: DataDigest;
-  /** Measured values keyed by step number. */
   readings?: Record<string, Reading>;
-  /** The answer was reused from an identical earlier question. */
   stored?: boolean;
 }
 
@@ -148,22 +129,17 @@ export interface ListingDetail {
 }
 
 export interface AdminOverview {
-  /** Accounts that proved their e-mail address, and registrations still waiting to. */
   accounts: { verified: number; pending: number };
   fee: number;
   sales: { courseId: string; title: string; usd: number; fee: number; date: string }[];
   totalSales: number; totalFee: number;
   docs: {
     id: string; title: string; brand: string; model: string; kind: 'sample' | 'manual'; chunks: number;
-    /** Error codes found in this manual. */
     codes: number;
-    /** Progress of the AI pass that adds search words and error codes; null when it never ran. */
     ai: { status: 'running' | 'done' | 'failed'; done: number; total: number } | null;
   }[];
-  /** Whether the server has an AI key. */
   ai: boolean;
   chunkCount: number; solCount: number; reports: number;
-  /** User listings waiting for the seller to be verified. */
   pendingListings: { id: string; title: string; seller: string; brand: string; model: string }[];
 }
 

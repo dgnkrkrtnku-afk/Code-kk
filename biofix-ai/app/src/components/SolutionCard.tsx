@@ -7,14 +7,12 @@ import { Badge, Between, Btn, Card, Details, P, Row, Tag, type Tone } from './ui
 const TONE: Record<SolutionView['status'], Tone> = { ver: 'ok', pen: 'warn', rej: 'bad' };
 const ICON: Record<SolutionView['status'], string> = { ver: '✓', pen: '◷', rej: '✕' };
 
-/** One community solution with voting, AI pre-check badge and owner/admin actions. */
 export function SolutionCard({ s, open, onChange, onDelete }: {
   s: SolutionView; open?: boolean; onChange?: (s: SolutionView) => void; onDelete?: (id: string) => void;
 }) {
   const { c, t, api, me, setMe, toast, errText, bump } = useApp();
   const [busy, setBusy] = useState('');
   const [shown, setShown] = useState(!!open);
-  // Lists carry no picture data (it would slow every list down); the photo is fetched when the solution is opened.
   const [photo, setPhoto] = useState(s.photo);
   useEffect(() => {
     if (!shown || photo || !s.hasPhoto) return;
@@ -70,7 +68,6 @@ export function SolutionCard({ s, open, onChange, onDelete }: {
       <Details link title={t('c_show')} defaultOpen={open} onToggle={setShown}>
         <P selectable>{s.steps}</P>
         {s.part ? <P small style={{ marginTop: 8 }}><Text style={{ fontWeight: '700' }}>{t('c_part')}: </Text>{s.part}</P> : null}
-        {/* Only inline image data is ever shown, never a remote address. */}
         {photo.startsWith('data:image/') ? (
           <Image source={{ uri: photo }} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 10, marginTop: 8 }} resizeMode="cover" />
         ) : s.hasPhoto ? <ActivityIndicator size="small" color={c.cyan} style={{ marginTop: 8, alignSelf: 'flex-start' }} /> : null}

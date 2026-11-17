@@ -8,9 +8,7 @@ export type Level = 'high' | 'medium' | 'low';
 export interface Chunk {
   h: string;
   t: string;
-  /** Search words the AI added while indexing the manual (symptoms and component names in Turkish and English). */
   k?: string;
-  /** Error codes the AI found in this section. */
   codes?: { code: string; text: string }[];
 }
 
@@ -24,7 +22,6 @@ export interface Doc {
   kind: 'sample' | 'manual';
   chunks: Chunk[];
   createdAt: string;
-  /** Progress of the AI pass that adds search words and error codes to each section. */
   ai?: { status: 'running' | 'done' | 'failed'; done: number; total: number };
 }
 
@@ -38,7 +35,7 @@ export interface SeedSolution {
 export interface Solution extends SeedSolution {
   id: string;
   userId: string | null;
-  photo: string;          // data URI (small JPEG) or ''
+  photo: string;
   photoNote: string;
   votes: Record<string, 'ok' | 'fail'>;
   rewarded: boolean;
@@ -68,9 +65,7 @@ export interface Listing {
 
 export interface Diagnosis {
   summary: string;
-  /** The single thing to check or do first. */
   firstAction: string;
-  /** What the supplied data (readings, log lines, photos) shows, each with its interpretation. Absent in older records. */
   findings?: Finding[];
   confidence: Level;
   grounded: boolean;
@@ -78,7 +73,6 @@ export interface Diagnosis {
   steps: { title: string; detail: string; measure: string | null; source: number | null }[];
   parts: { name: string; action: 'check' | 'replace'; code: string | null; note: string; source: number | null }[];
   warnings: string[];
-  /** What the technician could tell the assistant to narrow the diagnosis down. */
   questions: string[];
   community: number[];
 }
@@ -89,15 +83,10 @@ export interface HistoryItem {
   id: string; q: string; dev: string; date: string; res: Diagnosis;
   done: Record<string, boolean>; follow: { q: string; a: string }[];
   solIds: string[]; srcs: { title: string; h: string; t: string }[];
-  /** Manual entries for the error codes named in the report. */
   codes?: { code: string; text: string; device: string; title: string }[];
-  /** What was attached (the files themselves are not kept). */
   attached?: { photos: number; file: string };
-  /** Counts and statistics worked out from an attached log or table. */
   data?: DataDigest;
-  /** The answer was reused from an identical earlier question instead of being generated again. */
   stored?: boolean;
-  /** Values the technician measured, keyed by step number, each judged against the step's expected value. */
   readings?: Record<string, Reading>;
 }
 
@@ -105,39 +94,34 @@ export interface LedgerEntry { n: number; why: string; date: string }
 export interface Quote { id: string; title: string; seller: string; usd: number; qty: number; msg: string; date: string }
 export interface Sale {
   courseId: string; title: string; usd: number; fee: number; sellerId: string | null; date: string;
-  /** How the buyer paid: with points, or a demo "card" payment that moved no money. */
   how?: 'pts' | 'card' | 'demo';
 }
 
-/** A verified Google Play subscription bound to a user. */
 export interface Subscription {
   source: 'google';
   productId: string;
   basePlanId: string;
   token: string;
-  expiresAt: string;      // ISO time
+  expiresAt: string;
   autoRenew: boolean;
-  state: string;          // Google's SUBSCRIPTION_STATE_*
-  checkedAt: string;      // last time it was re-verified with Google
+  state: string;
+  checkedAt: string;
 }
 
 export interface User {
   id: string;
   email: string;
-  /** True once the user has entered a code sent to this address (proof they can read the mailbox). */
   emailVerified?: boolean;
   passHash: string;
   createdAt: string;
   name: string;
   plan: PlanId;
-  /** Paid plans are valid until this ISO time; null for the free plan. */
   planUntil: string | null;
   sub: Subscription | null;
   billing: 'month' | 'year';
   points: number;
   ledger: LedgerEntry[];
   usage: { d: string; n: number };
-  /** How many rewarded actions the user did today (see DAILY_REWARDS). */
   earned?: { d: string; teach: number; vote: number; verified?: number };
   history: HistoryItem[];
   owned: string[];
@@ -147,7 +131,6 @@ export interface User {
 export interface Session { userId: string; createdAt: number; lastSeen: number }
 export interface ResetCode { codeHash: string; expiresAt: number; attempts: number }
 
-/** A Play purchase token that has already been used, so it can't be credited twice. */
 export interface PurchaseRecord {
   userId: string;
   kind: 'points' | 'subscription';
@@ -168,13 +151,9 @@ export interface Db {
   listings: Listing[];
   sales: Sale[];
   users: Record<string, User>;
-  /** Keyed by SHA-256 of the session token. */
   sessions: Record<string, Session>;
-  /** Keyed by e-mail. */
   resetCodes: Record<string, ResetCode>;
-  /** Address verification codes, keyed by user id. */
   verifyCodes: Record<string, ResetCode>;
-  /** Keyed by SHA-256 of the Play purchase token. */
   purchases: Record<string, PurchaseRecord>;
   reports: { listingId: string; userId: string; date: string }[];
 }

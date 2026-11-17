@@ -22,15 +22,12 @@ import { todayKey, uid, type Store } from './store.js';
 import { decodeText } from './text.js';
 import type { Chunk, Course, Diagnosis, Doc, HistoryItem, Lang, Listing, Solution, User } from './types.js';
 
-/* ------------------------------------------------------------------ helpers */
-
 interface Ctx { user: User; lang: Lang; isAdmin: boolean; sessionKey: string }
 type Req = Request & { ctx: Ctx };
 
 export type AiService = Pick<typeof ai,
   'aiConfigured' | 'diagnose' | 'followUp' | 'precheck' | 'identifyDevice' | 'transcribePage' | 'transcribePdf' | 'indexSections'>;
 
-/** Things the router talks to outside this process; tests pass fakes. */
 export interface Deps { mailer: Mailer; play: PlayClient | null; ai?: AiService }
 
 const ImageZ = z.object({
@@ -39,7 +36,6 @@ const ImageZ = z.object({
 });
 type Image = z.infer<typeof ImageZ>;
 
-/** Reject uploads that are not really the image type they claim to be (checks the file signature). */
 function checkImage(img: Image | null | undefined): Image | null {
   if (!img) return null;
   const head = Buffer.from(img.data.slice(0, 24), 'base64');
@@ -51,16 +47,13 @@ function checkImage(img: Image | null | undefined): Image | null {
 }
 
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
-/** A file attached to a fault report: a PDF or a plain-text file such as an error log. */
 const FileZ = z.object({
   name: z.string().trim().min(1).max(200),
   mediaType: z.enum(['application/pdf', 'text/plain']),
   data: z.string().min(4).max(11_000_000).regex(B64),
 });
-/** Longest PDF a technician may attach to one question (every page is read by the AI and costs tokens). */
 const MAX_ATTACH_PAGES = Number(process.env.MAX_ATTACH_PAGES) || 30;
 
-/** Check that an attachment really is what it claims to be and is small enough to read. */
 async function checkFile(f: z.infer<typeof FileZ> | null | undefined): Promise<ai.Attachment | null> {
   if (!f) return null;
   const bytes = Buffer.from(f.data, 'base64');
@@ -79,43 +72,32 @@ async function checkFile(f: z.infer<typeof FileZ> | null | undefined): Promise<a
     if (pages > MAX_ATTACH_PAGES) throw bad('file_too_long');
     return { kind: 'pdf', name, data: f.data };
   }
-  // Not necessarily UTF-8 (see decodeText); anything that is not text at all is refused rather than sent to the AI as noise.
   const text = decodeText(bytes);
   if (!text || !text.trim()) throw bad('file_unreadable');
   if (text.length > 200_000) throw bad('file_too_long');
   return { kind: 'text', name, text };
 }
 
-/**
- * Search results to use for a fault on `dev`. When the device has material of its own, only that is
- * kept (plus material that names no device): another device's procedure next to it would mislead.
- * For a device nobody has written about yet, the best matches overall are better than nothing.
- */
 function forDevice<T>(found: T[], dev: string, deviceOf: (x: T) => string, n: number): T[] {
   if (!dev.trim()) return found.slice(0, n);
   const fits = found.filter((x) => !deviceOf(x) || sameDevice(deviceOf(x), dev));
   return (fits.some((x) => deviceOf(x)) ? fits : found).slice(0, n);
 }
 
-/** The error code to show for anything thrown while a response is already streaming. */
 function codeOf(e: unknown): string {
   if (e instanceof HttpError) return e.code;
   if (e instanceof ai.AiError) return e.code;
   return 'generic';
 }
 
-/**
- * Start a streamed answer: one JSON object per line, written as soon as it is known.
- * The client shows each line when it arrives instead of waiting for the whole answer.
- */
 function ndjson(res: Response) {
   res.status(200);
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-  res.setHeader('X-Accel-Buffering', 'no'); // nginx: pass each line through instead of buffering
-  res.setHeader('Cache-Control', 'no-store, no-transform'); // proxies must not hold the stream back to compress it
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.setHeader('Cache-Control', 'no-store, no-transform');
   res.flushHeaders();
-  res.socket?.setNoDelay(true); // each line leaves at once instead of waiting to fill a packet
-  // Keeps mobile networks and proxies from closing the connection while the model is thinking.
+  res.socket?.setNoDelay(true);
+  // keepalive: mobile networks and proxies close idle connections
   const ping = setInterval(() => { if (!res.writableEnded && !res.destroyed) res.write('{"type":"ping"}\n'); }, 15_000);
   return {
     send(o: unknown) { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(o) + '\n'); },
@@ -124,16 +106,13 @@ function ndjson(res: Response) {
 }
 const wantsStream = (req: Request) => (req.header('accept') || '').includes('application/x-ndjson');
 
-/** Display names appear next to other people's content: no control characters or markup. */
 const NameZ = z.string().trim().min(2).max(40).regex(/^[^\u0000-\u001f\u007f<>]*$/);
 
-/** Security-relevant events as one JSON line each, without personal data (user ids, never e-mails). */
 function audit(event: string, fields: Record<string, unknown> = {}) {
   if (process.env.AUDIT_LOG === 'off') return;
   console.log(JSON.stringify({ t: new Date().toISOString(), audit: event, ...fields }));
 }
 
-/** Larger request bodies are only accepted on the few routes that need them, and only after sign-in. */
 const body = (limit: string) => express.json({ limit });
 
 function parse<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
@@ -152,10 +131,7 @@ const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-/** Constant-time comparison for secrets. */
 const safeEq = (a: string, b: string) => timingSafeEqual(Buffer.from(sha256(a)), Buffer.from(sha256(b)));
-
-/* ------------------------------------------------------------------ router */
 
 export function createRouter(store: Store, deps: Deps) {
   const r = express.Router();
@@ -173,15 +149,14 @@ export function createRouter(store: Store, deps: Deps) {
     const token = adminToken();
     const given = req.header('x-admin-token');
     if (!token || !given) return false;
-    // Guessing the developer key: after 20 wrong tries an address is locked out of it for an hour.
     const key = `admin-fail:${ipOf(req)}`;
+    // lock an address out after 20 wrong admin tokens
     if (limiter.exhausted(key, 20)) return false;
     if (safeEq(given, token)) return true;
     if (limiter.take(key, 20, HOUR) && limiter.exhausted(key, 20)) audit('admin_key_lockout', { ip: ipOf(req) });
     return false;
   };
 
-  // Crude flood guard per address. Real DDoS protection belongs in front of the server (CDN / WAF).
   r.use((req, _res, next) => {
     limit(`ip:${ipOf(req)}`, 6000, 5 * MIN, 'slow_down');
     next();
@@ -189,15 +164,11 @@ export function createRouter(store: Store, deps: Deps) {
 
   const displayName = (c: Ctx) => c.user.name || (c.lang === 'tr' ? 'Kullanıcı' : 'User');
 
-  /* ---------- views */
-
   const solView = (s: Solution, c: Ctx) => ({
     id: s.id, by: s.by, brand: s.brand, model: s.model, symptom: s.symptom, code: s.code, steps: s.steps, part: s.part,
-    // Photos are hundreds of kilobytes each: lists say only that there is one, and the card fetches it when opened.
     photo: '', hasPhoto: !!s.photo, photoNote: s.photoNote, ok: s.ok, fail: s.fail, ai: s.ai, date: s.date,
     status: solStatus(s), mine: s.userId === c.user.id, myVote: s.votes[c.user.id] ?? null,
     canDelete: s.userId === c.user.id || c.isAdmin, checking: pendingChecks.has(s.id),
-    // Flagged as a safety risk by the AI pre-check: stays unverified until a developer clears it.
     flagged: !!s.ai?.safe, canReview: c.isAdmin && !!s.ai?.safe,
   });
 
@@ -236,7 +207,6 @@ export function createRouter(store: Store, deps: Deps) {
     return {
       user: {
         id: u.id, email: u.email, emailVerified: !!u.emailVerified, name: u.name, plan: u.plan, planUntil: u.planUntil, billing: u.billing,
-        // The purchase token stays on the server; the app only needs to know a Play subscription exists.
         sub: u.sub ? { productId: u.sub.productId, expiresAt: u.sub.expiresAt, autoRenew: u.sub.autoRenew } : null,
         points: u.points, ledger: u.ledger.slice(0, 20), usedToday: store.usedToday(u), quotes: u.quotes, owned: u.owned,
       },
@@ -251,13 +221,10 @@ export function createRouter(store: Store, deps: Deps) {
     };
   };
 
-  /* ---------- background AI pre-check of taught solutions */
-
   const pendingChecks = new Set<string>();
   function runPrecheck(s: Solution, photo: z.infer<typeof ImageZ> | null, lang: Lang) {
     if (!AI.aiConfigured()) return;
     pendingChecks.add(s.id);
-    // Compared with the manual of the same device where there is one.
     const hits = forDevice(store.index.search(`${devOf(s)} ${s.symptom} ${s.steps}`, devOf(s), 20, 'doc'), devOf(s), (e) => devOf(e.doc), 5);
     AI.precheck(s, hits, photo, lang)
       .then(({ ai: check, photoNote }) => {
@@ -274,17 +241,13 @@ export function createRouter(store: Store, deps: Deps) {
     if (!s.userId || s.rewarded || solStatus(s) !== 'ver') return;
     const owner = db().users[s.userId];
     if (!owner) return;
-    // Over today's limit the reward is not lost: it is paid the next time someone confirms the solution.
     if (store.reward(owner, 'verified')) s.rewarded = true;
   }
 
-  /* ================================================================ public: health, sign-in */
-
   r.get('/health', (_req, res) => {
-    res.json({ ok: true }); // no configuration details for anonymous callers
+    res.json({ ok: true });
   });
 
-  /** Start a session for `u` and return the token together with the profile. */
   function signIn(req: Request, u: User) {
     const token = newSessionToken();
     const key = sha256(token);
@@ -292,13 +255,11 @@ export function createRouter(store: Store, deps: Deps) {
     return { token, me: meView({ user: u, lang: langOf(req), isAdmin: adminOf(req), sessionKey: key }) };
   }
 
-  /** An address is taken by a verified account, or by a registration still inside its verification window. */
   function addressTaken(email: string): boolean {
     const u = store.findByEmail(email);
     return !!u && (!!u.emailVerified || Date.now() - Date.parse(u.createdAt) < UNVERIFIED_HOLD_MS);
   }
 
-  /** E-mail a fresh verification code (replacing any earlier one). Returns false when the hourly limit is used up. */
   function sendVerification(u: User, lang: Lang): boolean {
     if (!deps.mailer.enabled || !limiter.take(`verify-send:${u.id}`, 5, HOUR)) return false;
     const code = newResetCode();
@@ -310,17 +271,15 @@ export function createRouter(store: Store, deps: Deps) {
   }
 
   r.post('/auth/register', wrap(async (req, res) => {
-    limit(`register:${ipOf(req)}`, 30, HOUR); // per IP; hospitals often share one address
+    limit(`register:${ipOf(req)}`, 30, HOUR);
     const b = parse(z.object({ email: z.string().max(254), password: z.string().max(MAX_PASSWORD), name: NameZ }), req.body);
     const email = normalizeEmail(b.email);
     if (!validEmail(email)) throw bad('invalid_email');
     if (weakPassword(b.password, email, b.name)) throw bad('weak_password');
-    // Every new account must prove its address, so there is no point creating one we cannot e-mail.
     if (!deps.mailer.enabled) throw new HttpError(503, 'mail_not_configured');
     if (addressTaken(email)) throw new HttpError(409, 'email_taken');
     const passHash = await hashPassword(b.password);
-    if (addressTaken(email)) throw new HttpError(409, 'email_taken'); // registered while we were hashing
-    // An older registration that never proved the address gives way to this one.
+    if (addressTaken(email)) throw new HttpError(409, 'email_taken');
     const stale = store.findByEmail(email);
     if (stale) store.deleteUser(stale.id);
     const u = store.createUser(email, passHash, b.name);
@@ -336,7 +295,7 @@ export function createRouter(store: Store, deps: Deps) {
     limit(`login:${ipOf(req)}:${email}`, 10, 15 * MIN);
     limit(`login-email:${email}`, 100, 15 * MIN);
     const u = store.findByEmail(email);
-    // Always run the hash so a missing account and a wrong password take the same time.
+    // hash anyway, so the response time doesn't reveal whether the account exists
     const ok = await verifyPassword(b.password, u ? u.passHash : await dummyHash());
     if (!u || !ok) {
       audit('login_failed', { ip: ipOf(req), user: u?.id ?? null });
@@ -344,7 +303,6 @@ export function createRouter(store: Store, deps: Deps) {
     }
     limiter.reset(`login:${ipOf(req)}:${email}`);
     audit('login', { user: u.id });
-    // Signing in to an account that is still unverified: make sure a usable code is on its way.
     const vc = db().verifyCodes[u.id];
     if (!u.emailVerified && (!vc || vc.expiresAt < Date.now() || vc.attempts >= VERIFY_MAX_ATTEMPTS)) sendVerification(u, langOf(req));
     res.json(signIn(req, u));
@@ -359,10 +317,10 @@ export function createRouter(store: Store, deps: Deps) {
       const code = newResetCode();
       db().resetCodes[email] = { codeHash: resetHash(email, code), expiresAt: Date.now() + RESET_TTL_MS, attempts: 0 };
       store.save();
+      // not awaited on purpose: the reply must not depend on whether the account exists
       deps.mailer.sendResetCode(email, code, langOf(req))
         .catch((e) => console.error('reset e-mail failed:', e instanceof Error ? e.message : e));
     }
-    // Same answer whether or not the address has an account.
     res.json({ ok: true });
   }));
 
@@ -381,15 +339,13 @@ export function createRouter(store: Store, deps: Deps) {
     if (!safeEq(rc.codeHash, resetHash(email, b.code))) throw bad('bad_code');
     delete db().resetCodes[email];
     u.passHash = await hashPassword(b.password);
-    // The code arrived in this mailbox, which is exactly what address verification proves.
     u.emailVerified = true;
     delete db().verifyCodes[u.id];
-    store.dropSessions(u.id); // sign out everywhere
+    store.dropSessions(u.id);
     audit('password_reset', { user: u.id });
     res.json(signIn(req, u));
   }));
 
-  // Google Play real-time developer notifications (Pub/Sub push). Authenticated by a secret in the URL.
   r.post('/billing/rtdn', wrap(async (req, res) => {
     const secret = rtdnSecret();
     const given = typeof req.query.token === 'string' ? req.query.token : '';
@@ -397,13 +353,11 @@ export function createRouter(store: Store, deps: Deps) {
     const data = (req.body as { message?: { data?: unknown } } | undefined)?.message?.data;
     if (typeof data === 'string') {
       let n: PlayNotification | null = null;
-      try { n = JSON.parse(Buffer.from(data, 'base64').toString('utf8')) as PlayNotification; } catch { /* not ours */ }
+      try { n = JSON.parse(Buffer.from(data, 'base64').toString('utf8')) as PlayNotification; } catch { }
       if (n) await billing.handleNotification(n);
     }
     res.status(204).end();
   }));
-
-  /* ================================================================ everything below needs a session */
 
   r.use(async (req, _res, next) => {
     const m = /^Bearer (\S+)$/.exec(req.header('authorization') || '');
@@ -416,7 +370,6 @@ export function createRouter(store: Store, deps: Deps) {
       throw new HttpError(401, 'no_session');
     }
     if (now - sess.lastSeen > HOUR) { sess.lastSeen = now; store.save(); }
-    // Per-account ceilings, far above what the app itself ever sends.
     limit(`user:${user.id}`, 900, 5 * MIN, 'slow_down');
     if (req.method !== 'GET') limit(`write:${user.id}`, 240, 10 * MIN, 'slow_down');
     billing.lapse(user, now);
@@ -425,20 +378,16 @@ export function createRouter(store: Store, deps: Deps) {
     next();
   });
 
-  // Until the address is verified an account can only verify itself, sign out or delete itself.
   const OPEN_TO_UNVERIFIED = new Set(['/me', '/me/delete', '/auth/verify', '/auth/resend', '/auth/logout', '/auth/logout-all']);
   r.use((req, _res, next) => {
     if (!(req as Req).ctx.user.emailVerified && !OPEN_TO_UNVERIFIED.has(req.path)) throw new HttpError(403, 'email_unverified');
     next();
   });
 
-  // Developer panel: checked here, before any large request body is read.
   r.use('/admin', (req, _res, next) => {
     if (!(req as Req).ctx.isAdmin) throw forbidden('admin_only');
     next();
   });
-
-  /* ================================================================ account */
 
   r.post('/auth/logout', wrap((req, res) => {
     delete db().sessions[req.ctx.sessionKey];
@@ -499,7 +448,7 @@ export function createRouter(store: Store, deps: Deps) {
     if (weakPassword(b.next, u.email, u.name)) throw bad('weak_password');
     if (!(await verifyPassword(b.current, u.passHash))) throw new HttpError(403, 'bad_credentials');
     u.passHash = await hashPassword(b.next);
-    store.dropSessions(u.id, req.ctx.sessionKey); // other devices are signed out
+    store.dropSessions(u.id, req.ctx.sessionKey);
     audit('password_changed', { user: u.id });
     res.json({ ok: true });
   }));
@@ -518,7 +467,6 @@ export function createRouter(store: Store, deps: Deps) {
     const b = parse(z.object({ plan: z.string(), how: z.enum(['card', 'pts']) }), req.body);
     if (!isPlan(b.plan)) throw bad('invalid_plan');
     const u = req.ctx.user;
-    // A Play subscription is changed or cancelled in Google Play, not here.
     if (u.sub) throw new HttpError(409, 'manage_in_play');
     if (b.plan === 'free') {
       u.plan = 'free';
@@ -529,9 +477,8 @@ export function createRouter(store: Store, deps: Deps) {
         if (u.points < pp) throw bad('not_enough_points');
         store.award(u, -pp, 'pt_spend');
       } else if (!DEMO()) {
-        throw bad('use_play'); // real card payments go through /billing/google/subscription
+        throw bad('use_play');
       }
-      // Buying the plan you already have extends it; a different plan starts now.
       const now = Date.now();
       const from = u.plan === b.plan && u.planUntil && Date.parse(u.planUntil) > now ? Date.parse(u.planUntil) : now;
       const until = new Date(from);
@@ -543,8 +490,6 @@ export function createRouter(store: Store, deps: Deps) {
     store.save();
     res.json(meView(req.ctx));
   }));
-
-  /* ================================================================ payments */
 
   const PurchaseZ = z.object({ productId: z.string().min(1).max(100), purchaseToken: z.string().min(10).max(4000) });
 
@@ -562,7 +507,6 @@ export function createRouter(store: Store, deps: Deps) {
     res.json({ credited, me: meView(req.ctx) });
   }));
 
-  // Demo only: top up points without Google Play (Expo Go, web, local testing).
   r.post('/billing/demo/points', wrap((req, res) => {
     if (!DEMO()) throw forbidden();
     const { productId } = parse(z.object({ productId: z.string() }), req.body);
@@ -573,15 +517,12 @@ export function createRouter(store: Store, deps: Deps) {
     res.json({ credited: pack.points, me: meView(req.ctx) });
   }));
 
-  /* ================================================================ assistant */
-
   const deviceList = () => [...new Set(db().docs.map(devOf).concat(db().sols.map(devOf)).filter(Boolean))].sort();
 
   r.get('/devices', wrap((_req, res) => {
     res.json({ devices: deviceList() });
   }));
 
-  // One tap away under the device selector: faults others already solved on this device, and its error codes.
   r.get('/quick', wrap((req, res) => {
     const dev = String(req.query.dev || '').slice(0, 200);
     if (!dev) { res.json({ faults: [], codes: [] }); return; }
@@ -593,7 +534,6 @@ export function createRouter(store: Store, deps: Deps) {
     res.json({ faults, codes: store.index.codesOf(dev, 30).map((e) => ({ code: e.code, text: e.text })) });
   }));
 
-  // Read the make and model from a photo of the device label, so the technician doesn't have to type or pick it.
   r.post('/identify-device', body('16mb'), wrap(async (req, res) => {
     const { image } = parse(z.object({ image: ImageZ }), req.body);
     const img = checkImage(image)!;
@@ -602,19 +542,13 @@ export function createRouter(store: Store, deps: Deps) {
     res.json({ ...found, label: `${found.brand} ${found.model}`.trim() });
   }));
 
-  /**
-   * Step 1 of every answer - instant, no AI: what the manuals and other technicians already say about
-   * the fault, and what an attached log or table contains.
-   */
   function instant(q: string, dev: string, c: Ctx, file: ai.Attachment | null = null) {
     const qq = `${q} ${dev}`;
     const hits: DocHit[] = forDevice(store.index.search(qq, dev, 24, 'doc'), dev, (e) => devOf(e.doc), 8);
-    // Never suggest a fix that failed for others or that the AI pre-check flagged as dangerous.
     const sols: SolHit[] = forDevice(
       store.index.search(qq, dev, 24, 'sol').filter((e) => solStatus(e.sol) !== 'rej' && !e.sol.ai?.safe),
       dev, (e) => devOf(e.sol), 4,
     );
-    // An attached log or table is read here and now: its error codes are looked up like typed ones.
     const data: DataDigest | null = file?.kind === 'text' ? analyzeData(file.text, (code) => store.index.knowsCode(code, dev)) : null;
     const codes: CodeEntry[] = [];
     for (const e of [...store.index.lookupCodes(q, dev), ...(data ? store.index.codesNamed(data.codes.map((x) => x.code), dev, 6) : [])]) {
@@ -630,24 +564,18 @@ export function createRouter(store: Store, deps: Deps) {
     return { hits, sols, codes, srcs, quick, data };
   }
 
-  // The instant results on their own. The app asks for them first when photos or a file still have to
-  // be uploaded, so the technician is not kept waiting for the upload to see what is already known.
   r.post('/search', wrap((req, res) => {
     const b = parse(z.object({ q: z.string().max(4000).default(''), dev: z.string().max(200).default('') }), req.body);
     res.json({ quick: instant(b.q.trim(), b.dev, req.ctx).quick });
   }));
 
-  /**
-   * Finished answers to plain-text questions. The same fault typed again - by anyone - is answered at once
-   * for as long as the manuals and solutions the answer was made from have not changed.
-   */
   const answers = new Map<string, { res: Diagnosis; at: number; kb: number }>();
   const ANSWER_TTL = 7 * DAY;
   const answerKey = (q: string, dev: string, lang: Lang) => sha256(`${lang}\n${fold(dev).replace(/\s+/g, ' ').trim()}\n${fold(q).replace(/\s+/g, ' ').trim()}`);
   const remember = (key: string, result: Diagnosis) => {
     answers.delete(key);
     answers.set(key, { res: result, at: Date.now(), kb: store.kbVersion });
-    if (answers.size > 500) answers.delete(answers.keys().next().value!); // the oldest goes
+    if (answers.size > 500) answers.delete(answers.keys().next().value!);
   };
 
   r.post('/diagnose', body('24mb'), wrap(async (req, res) => {
@@ -655,9 +583,9 @@ export function createRouter(store: Store, deps: Deps) {
     const b = parse(z.object({
       q: z.string().max(4000).default(''), dev: z.string().max(200).default(''),
       images: z.array(ImageZ).max(4).default([]),
-      image: ImageZ.nullable().optional(), // a single photo, as older app versions send it
+      image: ImageZ.nullable().optional(),
       file: FileZ.nullable().optional(),
-      fresh: z.boolean().default(false), // "generate again": do not reuse a stored answer
+      fresh: z.boolean().default(false),
     }), req.body);
     const q = b.q.trim();
     const images = [...b.images, ...(b.image ? [b.image] : [])].slice(0, 4).map((im) => checkImage(im)!);
@@ -666,7 +594,6 @@ export function createRouter(store: Store, deps: Deps) {
 
     const { hits, sols, codes, srcs, quick, data } = instant(q, b.dev, c, file);
     const streaming = wantsStream(req);
-    /** Answer with the instant results and, when there is one, the finished record. */
     const reply = (item: ReturnType<typeof historyView> | null) => {
       if (!streaming) { res.json({ quick, item }); return; }
       const out = ndjson(res);
@@ -675,7 +602,6 @@ export function createRouter(store: Store, deps: Deps) {
       out.end();
     };
 
-    // No AI key on the server: the instant results are the answer.
     if (!AI.aiConfigured()) { reply(null); return; }
 
     const record = (result: Diagnosis, stored = false) => {
@@ -684,9 +610,7 @@ export function createRouter(store: Store, deps: Deps) {
         id: uid(), q, dev: b.dev, date: todayKey(), res: result, done: {}, follow: [],
         solIds: used.length ? used : sols.slice(0, 2).map((e) => e.sol.id),
         srcs, codes: quick.codes,
-        // Only the fact that something was attached is kept, never the photo or file itself.
         attached: images.length || file ? { photos: images.length, file: file?.name ?? '' } : undefined,
-        // Of an attached log only the figures are kept (counts, codes, statistics), not lines quoted from it.
         data: data ? { ...data, repeated: [] } : undefined,
         stored: stored || undefined,
       };
@@ -696,7 +620,6 @@ export function createRouter(store: Store, deps: Deps) {
       return historyView(item, c);
     };
 
-    // A plain-text question that was answered before, from the same knowledge: no waiting, no AI call, no quota.
     const plain = !images.length && !file;
     const key = plain ? answerKey(q, b.dev, c.lang) : '';
     const known = plain && !b.fresh ? answers.get(key) : undefined;
@@ -705,13 +628,12 @@ export function createRouter(store: Store, deps: Deps) {
     const plan = PLANS[c.user.plan];
     if (store.usedToday(c.user) >= plan.quota) throw new HttpError(402, 'quota');
     if (!plain && !plan.photo) throw new HttpError(402, 'photo_plan');
-    // "Unlimited" plans still have a ceiling, so a stolen or scripted account can't run up the AI bill.
     limit(`ai:${c.user.id}`, 40, 10 * MIN, 'slow_down');
     limit(`ai-day:${c.user.id}`, 300, DAY, 'slow_down');
 
-    // Count the request before the (slow) AI call so parallel requests can't slip past the daily quota.
+    // counted before the AI call so parallel requests can't go over the daily quota
     c.user.usage.n = store.usedToday(c.user) + 1;
-    const refund = () => { c.user.usage.n = Math.max(0, store.usedToday(c.user) - 1); }; // failed calls don't use up the quota
+    const refund = () => { c.user.usage.n = Math.max(0, store.usedToday(c.user) - 1); };
     const input: ai.DiagnoseInput = { q, dev: b.dev, hits, sols, codes, images, file, digest: data ? digestText(data) : undefined, lang: c.lang };
     const finish = (result: Diagnosis) => {
       if (plain) remember(key, result);
@@ -725,11 +647,10 @@ export function createRouter(store: Store, deps: Deps) {
       return;
     }
 
-    // Step 2 - streamed: the instant results go out first, then the diagnosis as it is written.
     const out = ndjson(res);
     out.send({ type: 'quick', quick });
     const ctl = new AbortController();
-    res.on('close', () => { if (!res.writableEnded) ctl.abort(); }); // the technician pressed Stop or left the screen
+    res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
     try {
       const result = await AI.diagnose(input, { signal: ctl.signal, onPartial: (partial) => out.send({ type: 'partial', res: partial }) });
       out.send({ type: 'done', item: finish(result) });
@@ -753,7 +674,6 @@ export function createRouter(store: Store, deps: Deps) {
     if (x.follow.length >= 30) throw bad('invalid_input');
     if (!AI.aiConfigured()) throw new ai.AiError('not_configured');
     limit(`ai-follow:${c.user.id}`, 60, 10 * MIN, 'slow_down');
-    // Follow-ups are not counted against the daily diagnoses, so they have a ceiling of their own.
     limit(`ai-follow-day:${c.user.id}`, PLANS[c.user.plan].quota === Infinity ? 300 : 40, DAY, 'slow_down');
     const done = (a: string) => {
       x.follow.push({ q, a });
@@ -765,7 +685,6 @@ export function createRouter(store: Store, deps: Deps) {
     const out = ndjson(res);
     const ctl = new AbortController();
     res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
-    // Pieces arrive word by word; send them a few times a second rather than one line per word.
     let pending = '';
     let timer: NodeJS.Timeout | null = null;
     const flush = () => { timer = null; if (pending) { out.send({ type: 'delta', text: pending }); pending = ''; } };
@@ -782,7 +701,6 @@ export function createRouter(store: Store, deps: Deps) {
     out.end();
   }));
 
-  // A value the technician measured at a step: judged at once against the value the step expects.
   r.post('/history/:id/readings', wrap((req, res) => {
     const x = req.ctx.user.history.find((h) => h.id === req.params.id);
     if (!x) throw notFound();
@@ -804,8 +722,6 @@ export function createRouter(store: Store, deps: Deps) {
     store.save();
     res.json({ ok: true });
   }));
-
-  /* ================================================================ solutions */
 
   r.get('/solutions', wrap((req, res) => {
     const c = req.ctx;
@@ -834,8 +750,7 @@ export function createRouter(store: Store, deps: Deps) {
     const s: Solution = {
       id: uid(), userId: c.user.id, by: displayName(c), brand: b.brand, model: b.model, symptom: b.symptom, code: b.code,
       steps: b.steps, part: b.part,
-      // The preview other users see is built here from the verified upload. The app never supplies a URL,
-      // so a solution can't point other people's phones at a third-party server.
+      // preview is built from the checked upload, never from a client-supplied url
       photo: photo && photo.data.length <= 400_000 ? `data:${photo.mediaType};base64,${photo.data}` : '',
       photoNote: '', ok: 0, fail: 0, votes: {}, ai: null, rewarded: false, date: todayKey(),
     };
@@ -863,12 +778,11 @@ export function createRouter(store: Store, deps: Deps) {
     s[v]++;
     const awarded = store.reward(c.user, 'vote');
     checkReward(s);
-    store.touchKb(); // the status is read live by the search; only cached answers are outdated
+    store.touchKb();
     store.save();
     res.json({ item: solView(s, c), me: meView(c), awarded });
   }));
 
-  // Demo only: lets a tester see the verification reward without three other accounts.
   r.post('/solutions/:id/simulate', wrap((req, res) => {
     const c = req.ctx;
     if (!DEMO()) throw forbidden();
@@ -892,8 +806,6 @@ export function createRouter(store: Store, deps: Deps) {
     store.save();
     res.json({ ok: true });
   }));
-
-  /* ================================================================ training */
 
   r.get('/courses', wrap((req, res) => {
     res.json({ items: db().courses.map((co) => courseView(co, req.ctx, false)) });
@@ -940,7 +852,7 @@ export function createRouter(store: Store, deps: Deps) {
       if (c.user.points < pp) throw bad('not_enough_points');
       store.award(c.user, -pp, 'pt_spend');
     } else if (!DEMO()) {
-      throw bad('use_points'); // outside demo mode courses are paid with points (bought through Google Play)
+      throw bad('use_points');
     }
     c.user.owned.push(co.id);
     sell(co, how === 'pts' ? 'pts' : 'demo');
@@ -968,8 +880,6 @@ export function createRouter(store: Store, deps: Deps) {
     store.save();
     res.json({ ok: true });
   }));
-
-  /* ================================================================ marketplace */
 
   r.get('/listings', wrap((req, res) => {
     const c = req.ctx;
@@ -1012,7 +922,6 @@ export function createRouter(store: Store, deps: Deps) {
     const l: Listing = {
       id: 'm' + uid(), ownerId: c.user.id, cat: b.cat, cond: b.cond, tr: b.name, en: b.name, brand: b.brand, model: b.model,
       year: b.year, stock: b.stock, usd: b.usd, c: b.country, reg: b.reg, seller: displayName(c),
-      // The "verified seller" badge is granted by a developer after checking the seller's documents, never automatically.
       ok: 0, dtr: b.desc, den: b.desc,
     };
     db().listings.unshift(l);
@@ -1037,7 +946,6 @@ export function createRouter(store: Store, deps: Deps) {
     const b = parse(z.object({ qty: z.number().int().min(1).max(100000), msg: z.string().trim().max(2000).default('') }), req.body);
     c.user.quotes.unshift({ id: l.id, title: c.lang === 'tr' ? l.tr : l.en, seller: l.seller, usd: l.usd, qty: b.qty, msg: b.msg, date: todayKey() });
     c.user.quotes = c.user.quotes.slice(0, 50);
-    // Production: forward the request to the seller (email / in-app inbox).
     store.save();
     res.json({ me: meView(c) });
   }));
@@ -1075,23 +983,17 @@ export function createRouter(store: Store, deps: Deps) {
     res.json({ ok: true });
   }));
 
-  /* ================================================================ developer panel (admin token) */
-
-  /** Reading a scanned manual takes minutes; the app starts a job and asks for its progress. */
   interface Job { status: 'running' | 'done' | 'failed'; done: number; total: number; text: string; error: string; at: number }
   const jobs = new Map<string, Job>();
   const PAGES_PER_CALL = 4;
-  /** How many AI calls a manual job (reading pages, indexing sections) runs side by side. */
   const PARALLEL = Math.min(8, Math.max(1, Number(process.env.BIOFIX_PARALLEL) || 3));
   const letters = (text: string) => text.replace(/\s/g, '').length;
-  /** Fewer characters than this on a page means its text layer is missing (a scan) or it is a drawing. */
   const MIN_PAGE_TEXT = 40;
 
-  /** A page with nothing drawn on it (a blank separator). When in doubt the answer is no, and the AI looks at the page. */
   function blankPage(page: PDFPage): boolean {
     try {
       const xobjects = page.node.Resources()?.lookup(PDFName.of('XObject'));
-      if (xobjects instanceof PDFDict && xobjects.keys().length) return false; // an image (a scan) or an embedded drawing
+      if (xobjects instanceof PDFDict && xobjects.keys().length) return false;
       const contents = page.node.Contents();
       const streams = contents instanceof PDFArray ? contents.asArray().map((ref) => page.doc.context.lookup(ref)) : contents ? [contents] : [];
       return streams.reduce((n, st) => n + (st instanceof PDFStream ? st.getContentsSize() : 0), 0) < 64;
@@ -1100,7 +1002,6 @@ export function createRouter(store: Store, deps: Deps) {
     }
   }
 
-  /** Consecutive page numbers, at most PAGES_PER_CALL together, so each transcript can be put back in its place. */
   function pageGroups(indices: number[]): number[][] {
     const groups: number[][] = [];
     for (const i of indices) {
@@ -1111,10 +1012,6 @@ export function createRouter(store: Store, deps: Deps) {
     return groups;
   }
 
-  /**
-   * The AI reads the given page groups; `slots` holds the text of every page in order and already
-   * contains the pages whose own text layer was good enough.
-   */
   async function readPdf(job: Job, pdf: PDFDocument, name: string, groups: number[][], slots: string[]) {
     let next = 0;
     const worker = async () => {
@@ -1129,7 +1026,7 @@ export function createRouter(store: Store, deps: Deps) {
       }
     };
     try {
-      await Promise.all(Array.from({ length: PARALLEL }, worker)); // a few page groups at a time
+      await Promise.all(Array.from({ length: PARALLEL }, worker));
       job.text = slots.filter(Boolean).join('\n\n');
       job.status = 'done';
     } catch (e) {
@@ -1140,10 +1037,6 @@ export function createRouter(store: Store, deps: Deps) {
     job.at = Date.now();
   }
 
-  /**
-   * Search words and error codes for a batch of sections. When the answer for a whole batch cannot be
-   * used (cut off, malformed), the batch is halved until the troublesome section is alone and is left as it is.
-   */
   async function indexBatch(doc: Doc, batch: Chunk[]): Promise<void> {
     try {
       const found = await AI.indexSections(doc.title, devOf(doc), batch);
@@ -1157,11 +1050,6 @@ export function createRouter(store: Store, deps: Deps) {
     }
   }
 
-  /**
-   * Background pass over a manual: for every section the AI adds the words a technician would search
-   * with (Turkish and English) and the error codes the section defines. Failure leaves the manual usable,
-   * and running the pass again continues with the sections that are still missing.
-   */
   async function indexDoc(doc: Doc) {
     if (!AI.aiConfigured() || doc.ai?.status === 'running') return;
     const todo = doc.chunks.filter((chunk) => chunk.k === undefined);
@@ -1175,16 +1063,15 @@ export function createRouter(store: Store, deps: Deps) {
       let next = 0;
       let failure: unknown = null;
       const worker = async () => {
-        // After a failure the other workers finish the batch they are on and stop.
         for (let batch = batches[next++]; batch && !failure; batch = batches[next++]) {
-          if (!db().docs.includes(doc)) return; // deleted while indexing
+          if (!db().docs.includes(doc)) return;
           try { await indexBatch(doc, batch); } catch (e) { failure ??= e; return; }
           state.done = Math.min(doc.chunks.length, state.done + batch.length);
           store.reindex();
           store.save();
         }
       };
-      await Promise.all(Array.from({ length: PARALLEL }, worker)); // a few batches at a time
+      await Promise.all(Array.from({ length: PARALLEL }, worker));
       if (!db().docs.includes(doc)) return;
       if (failure) throw failure;
       state.status = 'done';
@@ -1194,7 +1081,6 @@ export function createRouter(store: Store, deps: Deps) {
     }
     store.save();
   }
-
 
   r.get('/admin/overview', wrap((req, res) => {
     const d = db();
@@ -1208,7 +1094,6 @@ export function createRouter(store: Store, deps: Deps) {
         codes: store.index.codesOf(devOf(x), 500).filter((e) => e.docId === x.id).length, ai: x.ai ?? null,
       })),
       ai: AI.aiConfigured(),
-      // How many accounts have proved their e-mail address, and how many registrations are still waiting to.
       accounts: {
         verified: Object.values(d.users).filter((u) => u.emailVerified).length,
         pending: Object.values(d.users).filter((u) => !u.emailVerified).length,
@@ -1239,11 +1124,10 @@ export function createRouter(store: Store, deps: Deps) {
     db().docs.unshift(doc);
     store.reindex();
     store.save();
-    void indexDoc(doc); // in the background: search words and error codes for every section
+    void indexDoc(doc);
     res.json({ id: doc.id, chunks: doc.chunks.length });
   }));
 
-  // (Re)run the AI indexing pass for a manual, e.g. one that was added before an AI key was configured.
   r.post('/admin/docs/:id/index', wrap((req, res) => {
     const doc = db().docs.find((x) => x.id === req.params.id);
     if (!doc) throw notFound();
@@ -1252,7 +1136,6 @@ export function createRouter(store: Store, deps: Deps) {
     res.json({ ok: true });
   }));
 
-  // A developer has checked the seller's company and device registration documents.
   r.post('/admin/listings/:id/verify', wrap((req, res) => {
     const l = db().listings.find((x) => x.id === req.params.id);
     if (!l) throw notFound();
@@ -1262,7 +1145,6 @@ export function createRouter(store: Store, deps: Deps) {
     res.json({ item: listingView(l, req.ctx) });
   }));
 
-  // A developer has reviewed a solution the AI flagged as a safety risk and judged it safe.
   r.post('/admin/solutions/:id/approve', wrap((req, res) => {
     const s = db().sols.find((x) => x.id === req.params.id);
     if (!s) throw notFound();
@@ -1285,7 +1167,7 @@ export function createRouter(store: Store, deps: Deps) {
   r.post('/admin/ingest-pdf', body('45mb'), wrap(async (req, res) => {
     const b = parse(z.object({
       data: z.string().min(16).max(40_000_000).regex(B64), name: z.string().trim().max(200).default('manual'),
-      ai: z.boolean().default(false), // read with the AI even when the PDF has a text layer (tables, diagrams, poor OCR)
+      ai: z.boolean().default(false),
     }), req.body);
     const bytes = Buffer.from(b.data, 'base64');
     let pdf: PDFDocument;
@@ -1293,32 +1175,27 @@ export function createRouter(store: Store, deps: Deps) {
     try {
       pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
       if (pdf.isEncrypted) throw new Error('encrypted');
-      pages = pdf.getPageCount(); // throws for a file that is not really a PDF
+      pages = pdf.getPageCount();
     } catch {
       throw bad('pdf_failed');
     }
     if (pages < 1) throw bad('pdf_failed');
     if (pages > 600) throw bad('file_too_long');
 
-    // The quick way: the PDF's own text layer, page by page.
     let own: string[] = [];
     const parser = new PDFParse({ data: bytes });
     try { own = (await parser.getText({ pageJoiner: '' })).pages.map((pg) => pg.text.trim()); } catch { own = []; } finally { await parser.destroy().catch(() => {}); }
     const slots = Array.from({ length: pages }, (_, i) => own[i] ?? '');
-    // Pages the text layer does not cover: scans and drawings. Blank separator pages are left alone.
     const unread = slots.flatMap((text, i) => (letters(text) < MIN_PAGE_TEXT && !blankPage(pdf.getPage(i)) ? [i] : []));
     const toRead = b.ai ? slots.map((_, i) => i) : unread;
 
     if (!AI.aiConfigured() || !toRead.length) {
       const text = slots.filter(Boolean).join('\n\n');
-      if (letters(text) < MIN_PAGE_TEXT) throw bad('pdf_empty'); // scanned, and no AI to read it
-      // `scanned`: pages that could not be read this way, so the app can say the text is incomplete.
+      if (letters(text) < MIN_PAGE_TEXT) throw bad('pdf_empty');
       res.json({ mode: 'text', pages, scanned: unread.length, text });
       return;
     }
 
-    // Scanned or picture-heavy pages: the AI reads them, a few at a time, in the background.
-    // Pages with a good text layer keep it, which is quicker, cheaper and exact.
     for (const [id, j] of jobs) if (j.status !== 'running' && Date.now() - j.at > HOUR) jobs.delete(id);
     if ([...jobs.values()].filter((j) => j.status === 'running').length >= 2) throw new HttpError(429, 'slow_down');
     const groups = pageGroups(toRead);
@@ -1331,7 +1208,6 @@ export function createRouter(store: Store, deps: Deps) {
     res.json({ mode: 'ai', pages, scanned: toRead.length, job: id });
   }));
 
-  // A manual saved as a text file: decoded here because phones only read UTF-8, and old files often are not.
   r.post('/admin/ingest-text', body('4mb'), wrap((req, res) => {
     const b = parse(z.object({ data: z.string().min(4).max(3_500_000).regex(B64) }), req.body);
     const text = decodeText(Buffer.from(b.data, 'base64'));
@@ -1361,7 +1237,6 @@ export function createRouter(store: Store, deps: Deps) {
   return r;
 }
 
-/** Translate thrown errors into `{ error: code }` JSON. */
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) { res.status(err.status).json({ error: err.code }); return; }
   if (err instanceof ai.AiError) {
@@ -1370,8 +1245,6 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(status).json({ error: err.code });
     return;
   }
-  // Errors from the JSON body parser. They carry the raw request body, so they are answered but never logged:
-  // a mistyped login request must not put a password in the log file.
   const type = err && typeof err === 'object' && 'type' in err ? String((err as { type: unknown }).type) : '';
   if (type === 'entity.too.large') { res.status(413).json({ error: 'prompt_too_large' }); return; }
   if (type.startsWith('entity.') || type.startsWith('encoding.') || type.startsWith('charset.') || type === 'request.aborted' || type === 'request.size.invalid') {

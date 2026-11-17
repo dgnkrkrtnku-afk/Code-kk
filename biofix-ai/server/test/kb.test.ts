@@ -16,12 +16,11 @@ test('chunkText splits on markdown headings', () => {
 
 test('a pasted paragraph without line breaks is cut at sentence ends, so no section is too long to quote in full', () => {
   const sentence = 'Check the charger board output voltage and replace the fuse if it is open. ';
-  const c = chunkText('# Charging\n' + sentence.repeat(120)); // one line of about 9000 characters
+  const c = chunkText('# Charging\n' + sentence.repeat(120));
   assert.ok(c.length > 4);
   assert.ok(c.every((x) => x.h === 'Charging' && x.t.length <= 2100), `longest: ${Math.max(...c.map((x) => x.t.length))}`);
   assert.ok(c.every((x) => x.t.endsWith('.')), 'cut between sentences, not inside one');
   assert.equal(c.map((x) => x.t).join(' ').replace(/\s+/g, ' '), sentence.repeat(120).trim(), 'nothing is lost');
-  // Text with no spaces at all still gets cut.
   assert.ok(chunkText('x'.repeat(5000)).every((x) => x.t.length <= 2100));
 });
 
@@ -72,7 +71,6 @@ The touch screen can be calibrated from the service menu.`);
   assert.equal(charge[0].doc.chunks[charge[0].ci].h, 'Battery does not charge');
   const pressure = ix.search('tıkanıklık alarmı basınç sensörü', 'Acme IP-7', 2, 'doc');
   assert.equal(pressure[0].doc.chunks[pressure[0].ci].h, 'Occlusion alarm');
-  // English query against the Turkish sample manuals.
   const tr = ix.search('flow sensor calibration error', '', 2, 'doc');
   assert.match(tr[0].doc.chunks[tr[0].ci].h, /Akış sensörü kalibrasyonu/);
 });
@@ -84,7 +82,6 @@ test('with a device selected its own manual wins, and another device\'s procedur
   assert.ok(new Set(any).size > 1, 'without a device several manuals answer');
   const monitor = ix.search('batarya kapasite testi', 'Örnek Hasta Monitörü PM-12', 3, 'doc');
   assert.equal(monitor[0].doc.model, 'Hasta Monitörü PM-12');
-  // The device name may be spelled differently, e.g. typed or read from a label.
   const typed = ix.search('batarya kapasite testi', 'ornek hasta monitoru pm12', 3, 'doc');
   assert.equal(typed[0].doc.model, 'Hasta Monitörü PM-12');
   assert.equal(sameDevice('Philips MX450', 'Philips IntelliVue MX450'), true);
@@ -100,7 +97,6 @@ test('error codes are extracted from code tables', () => {
   const df = extractCodes(docs[2]);
   assert.deepEqual(df.map((c) => c.code), ['D03', 'D07', 'D11'], 'several codes on one line');
   assert.equal(df[1].text, 'Kaşık (paddle) bağlantı hatası.');
-  // Other layouts: a table row, a dash, a keyword before a bare number. Component names in running text are not codes.
   const other = doc('x', 'Pump', 'Acme', 'P1', `# Error codes
 E-01 | Door open | Close the door
 E02 - Air in line. Prime the set and check sensor Q3.
@@ -155,11 +151,9 @@ test('text files are decoded whatever their encoding; binary files are not text'
   assert.equal(decodeText(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(line, 'utf8')])), line, 'UTF-8 with a byte-order mark');
   assert.equal(decodeText(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(line, 'utf16le')])), line, 'UTF-16 as Windows tools write it');
   assert.equal(decodeText(Buffer.from('ERROR E21 at 08:14\r\nCOMM timeout\r\n'.repeat(5), 'utf16le')), 'ERROR E21 at 08:14\r\nCOMM timeout\r\n'.repeat(5), 'UTF-16 without a mark');
-  // Windows-1254, the old Turkish "ANSI" encoding: ş=0xFE ü=0xFC ı=0xFD ç=0xE7 ğ=0xF0 ö=0xF6 İ=0xDD
   const ansi = Buffer.from([0xde, 0x61, 0x72, 0x6a, 0x20, 0xfc, 0x6e, 0x69, 0x74, 0x65, 0x73, 0x69, 0x20, 0xfd, 0x73, 0xfd, 0x6e, 0xfd, 0x79, 0x6f, 0x72, 0x2c, 0x20, 0xe7, 0xfd, 0x6b, 0xfd, 0xfe]);
   assert.equal(decodeText(ansi), 'Şarj ünitesi ısınıyor, çıkış');
   assert.equal(decodeText(Buffer.from('\u001b[31mERROR\u001b[0m E21\n')), 'ERROR E21\n', 'terminal colour codes are dropped');
-  // Not text: a JPEG header with noise, a zip (as .docx files are), random bytes.
   assert.equal(decodeText(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 1)])), null);
   assert.equal(decodeText(Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.from(Array.from({ length: 400 }, (_, i) => (i * 37) % 256))])), null);
 });

@@ -5,7 +5,6 @@ import type { CodeHit, DataDigest, Quick } from '../lib/types';
 import { SolutionCard } from './SolutionCard';
 import { Details, Empty, H2, P } from './ui';
 
-/** What a manual says about an error code: the fastest possible answer, shown before anything else. */
 export function CodeCards({ codes }: { codes: CodeHit[] }) {
   const { c, t } = useApp();
   return (
@@ -28,10 +27,6 @@ export function CodeCards({ codes }: { codes: CodeHit[] }) {
 
 const ARROW = { up: '↗', down: '↘', flat: '→' } as const;
 
-/**
- * What an attached log or table contains, worked out by the server without AI: how long it covers,
- * how many errors, which codes how often, and how each reading moved.
- */
 export function DataCard({ data }: { data: DataDigest }) {
   const { c, t, num } = useApp();
   const cell = { fontFamily: MONO, fontSize: 12.5, color: c.ink } as const;
@@ -102,7 +97,6 @@ function Pill({ fg, bg, text }: { fg: string; bg: string; text: string }) {
   );
 }
 
-/** A digest is worth a card when it holds more than "the file has N lines". */
 export const hasData = (d?: DataDigest | null): d is DataDigest =>
   !!d && (d.codes.length > 0 || d.series.length > 0 || d.repeated.length > 0 || d.errors > 0 || d.warnings > 0);
 
@@ -115,10 +109,6 @@ export function SourceBox({ title, h, text, n }: { title: string; h: string; tex
   );
 }
 
-/**
- * Matches found in the knowledge base without any AI. `full` is used when they are the whole answer
- * (no AI on the server, or the AI could not answer); otherwise a short version is shown while the AI is still writing.
- */
 export function QuickResults({ quick, full }: { quick: Quick; full?: boolean }) {
   const { t } = useApp();
   const sols = full ? quick.sols : quick.sols.slice(0, 2);

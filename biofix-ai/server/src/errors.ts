@@ -1,4 +1,3 @@
-/** An error that maps to an HTTP status and a machine-readable code the app translates. */
 export class HttpError extends Error {
   constructor(public status: number, public code: string) { super(code); }
 }

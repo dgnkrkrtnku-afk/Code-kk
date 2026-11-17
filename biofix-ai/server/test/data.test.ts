@@ -1,4 +1,3 @@
-// Reading data without AI: specified values, measured values, logs and tables.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeData, digestText, judgeReading, parseExpected, parseNumber } from '../src/data.js';
@@ -20,18 +19,15 @@ test('specified values are understood the way manuals write them', () => {
     assert.ok(a, 'parsed');
     a!.forEach((v, i) => (typeof v === 'number' && typeof b[i] === 'number' ? assert.ok(Math.abs(v - (b[i] as number)) < 1e-9, `${v} ≈ ${b[i]}`) : assert.equal(v, b[i])));
   };
-  // target ± tolerance
   near(spec('5,0 V ± 0,25 V'), [4.75, 5.25, 5, 'V']);
   near(spec('5 V +/- 0.25 V'), [4.75, 5.25, 5, 'V']);
   near(spec('12 V ±5%'), [11.4, 12.6, 12, 'V']);
   near(spec('12 V ± %5'), [11.4, 12.6, 12, 'V']);
   near(spec('5 V ± 250 mV'), [4.75, 5.25, 5, 'V']);
-  // ranges
   near(spec('4,75–5,25 V'), [4.75, 5.25, null, 'V']);
   near(spec('4.75 - 5.25 V'), [4.75, 5.25, null, 'V']);
   near(spec('10 ile 12 V arası'), [10, 12, null, 'V']);
   near(spec('between 10 and 12 V'), [10, 12, null, 'V']);
-  // limits on one side, in Turkish and English, as symbols and as words
   near(spec('≥ 11,5 V'), [11.5, null, null, 'V']);
   near(spec('en az 2 MΩ'), [2, null, null, 'MΩ']);
   near(spec('at least 2 Mohm'), [2, null, null, 'Mohm']);
@@ -40,9 +36,7 @@ test('specified values are understood the way manuals write them', () => {
   near(spec('max 300 µA'), [null, 300, null, 'µA']);
   near(spec('300 µA altında olmalı'), [null, 300, null, 'µA']);
   near(spec('no more than 0.2 ohm'), [null, 0.2, null, 'ohm']);
-  // a target without limits
   near(spec('5 V'), [null, null, 5, 'V']);
-  // the "2" of TP2 is part of a name, not the value
   near(spec('TP2 noktasında 5,0 V ± 0,25 V'), [4.75, 5.25, 5, 'V']);
   near(spec('C14 üzerinde en az 3,3 V'), [3.3, null, null, 'V']);
   assert.equal(parseExpected('Konnektör temiz olmalı'), null);
@@ -61,14 +55,11 @@ test('a measured value is judged against the specification, with honest "cannot 
   assert.deepEqual(j('en az 2 MΩ', '20 MΩ'), ['ok', null]);
   assert.deepEqual(j('max 300 µA', '350 uA'), ['high', 16.7]);
   assert.deepEqual(j('max 300 µA', '0,2 mA'), ['ok', null]);
-  // No limits were specified: the deviation is reported, but nothing is called good or bad.
   assert.deepEqual(j('5 V', '4,6 V'), ['unknown', -8]);
-  // Not comparable, or not a number: no verdict.
   assert.deepEqual(j('5,0 V ± 0,25 V', '120 Ω'), ['unknown', null]);
   assert.deepEqual(j('5,0 V ± 0,25 V', 'ölçemedim'), ['unknown', null]);
   assert.deepEqual(j('Konnektör temiz olmalı', '5 V'), ['unknown', null]);
   assert.deepEqual(j('en az 2 MΩ', '3 mohm'), ['unknown', null], '"mohm" could be milli or mega: not guessed');
-  // A label typed before the value does not confuse it.
   assert.deepEqual(j('5,0 V ± 0,25 V', 'TP2: 4,6 V'), ['low', -8]);
 });
 
@@ -91,7 +82,6 @@ test('a device log is summarised: time span, error counts, codes, readings and r
   assert.equal(d.kind, 'log');
   assert.deepEqual([d.lines, d.from, d.to], [12, '2026-11-10 08:14:02', '2026-11-10 09:02:11']);
   assert.deepEqual([d.errors, d.warnings], [7, 1]);
-  // "E-21" and "E21" are the same code; TP2 is a test point, not a code.
   assert.deepEqual(d.codes, [
     { code: 'E21', count: 3, first: '2026-11-10 08:14:03', last: '2026-11-10 08:45:10' },
     { code: 'E24', count: 1, first: '2026-11-10 09:02:11', last: '2026-11-10 09:02:11' },
@@ -109,7 +99,6 @@ test('a code the manual lists is counted wherever it appears; other code-like wo
   assert.deepEqual(analyzeData(log)?.codes ?? [], [], 'TP2, A5 and Q3 are not codes by themselves');
   const known = analyzeData(log, (c) => c === 'A5')!;
   assert.deepEqual(known.codes, [{ code: 'A5', count: 2, first: '08:00:02', last: '08:00:03' }]);
-  // "error 105" and "hata kodu: 12" name codes by number; a time after the word does not.
   const words = analyzeData('10:00:00 error 105 pump stalled\n10:00:05 hata kodu: 12\n10:00:09 error 105 pump stalled\n10:01:00 alarm 10:02 reset')!;
   assert.deepEqual(words.codes.map((c) => [c.code, c.count]), [['105', 2], ['12', 1]]);
 });
@@ -143,7 +132,6 @@ test('a table of measurements is summarised per column, with units from the head
     { name: 'Çıkış gerilimi', unit: 'V', n: 5, min: 11.12, max: 12.02, mean: 11.64, first: 12.02, last: 11.12, trend: 'down' },
     { name: 'Akım', unit: 'mA', n: 5, min: 410, max: 505, mean: 448, first: 410, last: 505, trend: 'up' },
   ]);
-  // Comma-separated with decimal points, no header, and a row counter that is not a measurement.
   const plain = analyzeData('1,4.61\n2,4.60\n3,4.58\n4,4.52')!;
   assert.deepEqual(plain.series.map((s) => [s.name, s.n, s.min, s.max]), [['#2', 4, 4.52, 4.61]]);
 });

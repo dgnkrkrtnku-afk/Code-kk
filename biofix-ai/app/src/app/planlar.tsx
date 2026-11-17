@@ -28,7 +28,6 @@ export default function Plans() {
   useEffect(() => {
     if (!canPlay) return;
     let alive = true;
-    // The Play connection may still be opening when the screen appears.
     const load = () => { if (billingReady()) loadPrices().then((p) => { if (alive) setPrices(p); }); };
     load();
     const retry = setTimeout(load, 1500);
@@ -43,7 +42,6 @@ export default function Plans() {
   const pts = (usd: number) => Math.round(usd * me.ptPerUsd);
   const sub = me.user.sub;
   const productOf = (k: PlanId) => (k === 'free' ? '' : me.billing.subs[k]);
-  /** Google Play's own price text when we have it, otherwise our list price. */
   const priceText = (k: PlanId) => prices?.subs[productOf(k)]?.[me.billing.basePlans[period]] ?? money(price(k));
 
   async function setBilling(b: 'month' | 'year') {
@@ -125,7 +123,6 @@ export default function Plans() {
           )
         ) : pick ? (
           <>
-            {/* 1. Real payment through Google Play */}
             {canPlay ? (
               <>
                 <P small muted style={{ marginBottom: 12 }}>{t('b_terms')}</P>
@@ -139,7 +136,6 @@ export default function Plans() {
             ) : (
               <WarnBox>{t('b_unavailable')}</WarnBox>
             )}
-            {/* 2. Points (not while a Play subscription is running) */}
             {sub ? (
               <P small muted style={{ marginTop: 12 }}>{t('b_e_manage')}</P>
             ) : (

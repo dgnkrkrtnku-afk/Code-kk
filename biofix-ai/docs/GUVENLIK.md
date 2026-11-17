@@ -1,4 +1,4 @@
-# BioFix AI — Güvenlik ve veri gizliliği
+# BioFix AI: güvenlik ve veri gizliliği
 
 Bu belge üç şeyi anlatır: uygulamada **hangi önlemlerin alındığını**, **hangi verinin nerede durduğunu**
 ve yayına çıkmadan önce **senin yapman gerekenleri**. Hukuki metin değildir; gizlilik politikası ve

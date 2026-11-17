@@ -3,7 +3,6 @@ import type { ListingView } from './types';
 
 export const condTone = (cond: ListingView['cond']): Tone => (cond === 'new' ? 'ok' : cond === 'used' ? 'warn' : 'info');
 
-/** Parse a user-typed price ("1.250,50" or "1250.5"). */
 export const parsePrice = (s: string) => parseFloat(String(s).replace(/\s/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) || 0;
 
 export const planName = (p: string) =>

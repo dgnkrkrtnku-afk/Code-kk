@@ -46,7 +46,7 @@ export default function Account() {
   const deleteAccount = () => run('delete', async () => {
     await api.post('/me/delete', { password: cur });
     setSheet('');
-    forget(); // the server has already ended every session of this account
+    forget();
     toast(t('h_deleted'));
   });
 

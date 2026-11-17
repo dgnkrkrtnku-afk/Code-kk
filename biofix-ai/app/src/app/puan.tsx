@@ -6,7 +6,6 @@ import { billingReady, buyPack, loadPrices, playBillingSupported, type PlayPrice
 import { MONO } from '../lib/theme';
 import type { Me } from '../lib/types';
 
-/** Buy point packs. Points pay for training programs and plans. */
 export default function Points() {
   const { c, t, me, setMe, api, money, num, toast, errText } = useApp();
   const [busy, setBusy] = useState('');
@@ -27,7 +26,7 @@ export default function Points() {
   async function buy(productId: string, points: number) {
     setBusy(productId);
     try {
-      if (canPlay) await buyPack(productId); // the server credits the points after verifying with Google
+      if (canPlay) await buyPack(productId);
       else setMe((await api.post<{ me: Me }>('/billing/demo/points', { productId })).me);
       toast(t('b_bought', num(points)));
     } catch (e) {

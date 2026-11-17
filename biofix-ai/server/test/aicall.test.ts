@@ -1,5 +1,3 @@
-// How a call to the AI service behaves when things go wrong: error mapping, the deadline, the fast lane.
-// No request is sent anywhere: `run` is given stand-in send functions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Anthropic from '@anthropic-ai/sdk';
@@ -69,11 +67,9 @@ test('in fast mode a full fast lane is not waited for: the request goes out agai
   assert.equal(await run({}, busyFastLane), 'answer');
   assert.deepEqual(attempts, [[true, 0], [false, 2]], 'no waiting on the fast attempt, normal retries on the second');
 
-  // A request the service rejects outright is not sent twice.
   let calls = 0;
   assert.equal(await code(run({}, async () => { calls++; throw apiError(400, 'invalid_request_error', 'bad'); })), 'generic');
   assert.equal(calls, 1);
-  // Models without a fast mode never get the fast attempt.
   attempts.length = 0;
   await run({ model: 'claude-haiku-5-5' }, busyFastLane);
   assert.deepEqual(attempts, [[false, 2]]);

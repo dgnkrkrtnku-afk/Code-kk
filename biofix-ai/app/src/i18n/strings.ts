@@ -1,4 +1,3 @@
-// Ported verbatim from the BioFix AI prototype.
 export const STRINGS = {
   "tr": {
     "nav_a": "Asistan",

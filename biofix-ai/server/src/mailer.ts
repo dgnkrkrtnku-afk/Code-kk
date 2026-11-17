@@ -1,13 +1,9 @@
-// Outgoing e-mail: address verification and password reset codes. Uses SMTP when SMTP_URL is set.
-// Without it, codes can be printed in the server log for local testing (PRINT_EMAIL_CODES=true).
 import nodemailer from 'nodemailer';
 import { printEmailCodes } from './config.js';
 import type { Lang } from './types.js';
 
 export interface Mailer {
-  /** True when a code can actually reach the user (SMTP configured, or printing switched on for local testing). */
   readonly enabled: boolean;
-  /** Proves that whoever registered can read this mailbox. */
   sendVerifyCode(to: string, code: string, lang: Lang): Promise<void>;
   sendResetCode(to: string, code: string, lang: Lang): Promise<void>;
 }
@@ -41,7 +37,6 @@ export const mailConfigured = () => !!process.env.SMTP_URL;
 export function createMailer(): Mailer {
   const url = process.env.SMTP_URL;
   if (!url) {
-    // A code in a log file is as good as the mailbox: printed only when explicitly enabled for local testing.
     const print = async (kind: Kind, to: string, code: string) => {
       if (printEmailCodes()) console.log(`[PRINT_EMAIL_CODES] ${kind === 'verify' ? 'verification' : 'password reset'} code for ${to}: ${code}`);
       else console.warn('An e-mail code was requested but SMTP_URL is not set; nothing was sent. (Local testing: PRINT_EMAIL_CODES=true)');

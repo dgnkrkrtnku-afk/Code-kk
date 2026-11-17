@@ -2,7 +2,6 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useApp } from './app-context';
 
-/** Load data when the screen is focused, and again whenever the global data version is bumped. */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const { errText, version } = useApp();
   const [data, setData] = useState<T | null>(null);

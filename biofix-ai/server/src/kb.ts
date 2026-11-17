@@ -1,12 +1,7 @@
-// Knowledge base: manual chunking, error-code index and BM25 search over developer manuals and
-// community solutions. Everything here is plain computation: it answers in milliseconds, before any AI call.
 import type { Chunk, Doc, Solution, SolStatus } from './types.js';
 
-/** Split manual text into sections by markdown, numbered or ALL-CAPS headings. */
-/** Longest line kept in one piece. With it no section grows past about 2000 characters, which the AI prompts quote in full. */
 const MAX_LINE = 900;
 
-/** Cut a very long line (a pasted paragraph without line breaks) at sentence ends, or failing that at spaces. */
 function wrapLong(line: string): string[] {
   const out: string[] = [];
   let rest = line;
@@ -54,7 +49,6 @@ export function chunkText(text: string): Chunk[] {
   return out;
 }
 
-/** Training content → lessons: one per "# heading". Unlike a manual section, a lesson is never cut by length. */
 export function splitLessons(text: string): Chunk[] {
   const out: Chunk[] = [];
   let h = '';
@@ -81,17 +75,11 @@ export const NEED_OK = 3;
 export function solStatus(s: Pick<Solution, 'ok' | 'fail'> & { ai?: Solution['ai'] }): SolStatus {
   const n = s.ok + s.fail;
   if (s.fail >= NEED_OK && s.fail > s.ok) return 'rej';
-  // A fix the AI pre-check flagged as dangerous is never "verified" by votes alone; a developer must clear it.
   if (s.ok >= NEED_OK && s.ok / n >= 0.75) return s.ai?.safe ? 'pen' : 'ver';
   return 'pen';
 }
 
-/* ------------------------------------------------------------------ text normalisation */
-
-/**
- * Lowercase and drop diacritics, so "şarj süresi", "sarj suresi" and "ŞARJ SÜRESİ" are the same text.
- * Technicians type on phones, often without Turkish letters; English manuals must not trip on I/ı either.
- */
+// "ŞARJ", "şarj" and "sarj" should all match; dotless ı is folded to i
 export function fold(s: string): string {
   return String(s).toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
@@ -100,17 +88,12 @@ const STOP = new Set(
   've ile bir bu da de icin mi mu ise ya en cok daha gibi olan olarak the a an of to and is in on for it not with'.split(' '),
 );
 
-/** Search tokens: folded words, hyphenated codes joined ("E-21" → "e21", "PM-12" → "pm12"), long words cut to a stem. */
 export function toks(s: string): string[] {
   return (fold(s).replace(/\b([a-z]{1,4})-(\d{1,4})\b/g, '$1$2').match(/[a-z0-9]+/g) || [])
     .filter((w) => w.length > 1 && !STOP.has(w))
     .map((w) => (/\d/.test(w) ? w : w.length > 6 ? w.slice(0, 6) : w));
 }
 
-/**
- * Turkish ↔ English service vocabulary. Manuals are often English while the fault is typed in Turkish
- * (or the other way round); a query word also searches for the other words on its line.
- */
 const GLOSSARY = `
 ariza hata fault error failure
 alarm uyari warning alert
@@ -209,7 +192,6 @@ for (const group of GLOSSARY) {
 
 export const devOf = (d: { brand: string; model: string }) => `${d.brand} ${d.model}`.trim();
 
-/** Device names are compared for every search result; their tokens are worked out once per name. */
 const nameCache = new Map<string, string[]>();
 function nameToks(name: string): string[] {
   let t = nameCache.get(name);
@@ -220,7 +202,6 @@ function nameToks(name: string): string[] {
   }
   return t;
 }
-/** `sameDevice(x, dev)` for many x: each distinct name is compared once. */
 function deviceMatcher(dev: string): (name: string) => boolean {
   const seen = new Map<string, boolean>();
   return (name) => {
@@ -230,11 +211,6 @@ function deviceMatcher(dev: string): (name: string) => boolean {
   };
 }
 
-/**
- * Do two device names mean the same device? Same words in any spelling ("Örnek Hasta Monitörü PM-12" vs
- * "ornek hasta monitoru pm12"), or one name contained in the other when it carries a model number
- * ("Philips MX450" vs "Philips IntelliVue MX450", as read from a device label).
- */
 export function sameDevice(a: string, b: string): boolean {
   if (!a || !b) return false;
   const [short, long] = [nameToks(a), nameToks(b)].sort((x, y) => x.length - y.length);
@@ -244,10 +220,7 @@ export function sameDevice(a: string, b: string): boolean {
   return short.length === set.size || short.some((w) => /\d/.test(w));
 }
 
-/* ------------------------------------------------------------------ error codes */
-
 export interface CodeEntry {
-  /** Normalised: upper case, no spaces or hyphens ("E-21" → "E21"). */
   code: string;
   text: string;
   device: string;
@@ -258,16 +231,12 @@ export interface CodeEntry {
 
 export const normCode = (s: string) => fold(s).replace(/[^a-z0-9]/g, '').toUpperCase();
 
-/** Sections that list codes: "Hata kodları", "Error codes", "Alarm messages"… */
 const CODE_HEADING = /hata|error|alarm|fault|kod|code|ariza|mesaj|message|uyari|warning/;
-// "E21: text", "E-21 – text", "D03 | text"; numbers on their own only after a keyword ("Hata 105: …").
 const CODE_AT = /(?:^|[\s.;|(])(?:([A-Za-z]{1,4}-?\d{1,4}[A-Za-z]?)|(?:error|err|hata|alarm|kod|code|fault|ariza)\s*(?:no\.?\s*|#\s*)?(\d{1,4}))\s*[:–|]\s+|(?:^|[\s.;|(])([A-Za-z]{1,4}-?\d{1,4}[A-Za-z]?)\s+-\s+/gi;
 
-/** Pull "code → meaning" pairs out of a manual's code tables. */
 export function extractCodes(doc: Doc): CodeEntry[] {
   const out: CodeEntry[] = [];
   doc.chunks.forEach((c, ci) => {
-    // Codes found by the AI while indexing the manual.
     for (const x of c.codes ?? []) {
       const code = normCode(x.code);
       if (code && x.text && !out.some((o) => o.code === code)) {
@@ -291,7 +260,6 @@ export function extractCodes(doc: Doc): CodeEntry[] {
   return out;
 }
 
-/** Codes a technician typed in a fault report: "E21", "e-21", "D 03", "hata 105". */
 export function codesInQuery(q: string): string[] {
   const out = new Set<string>();
   const f = fold(q);
@@ -300,14 +268,11 @@ export function codesInQuery(q: string): string[] {
   return [...out];
 }
 
-/* ------------------------------------------------------------------ search */
-
 export type DocHit = { type: 'doc'; doc: Doc; ci: number };
 export type SolHit = { type: 'sol'; sol: Solution };
 type Entry = (DocHit | SolHit) & { tf: Map<string, number>; len: number; dev: string };
 
 const IS_CODE = /^[a-z]{1,4}\d{1,4}[a-z]?$/;
-/** Results scoring below this share of the best result are dropped. */
 const RELEVANCE_FLOOR = 0.2;
 
 export class KnowledgeIndex {
@@ -326,7 +291,6 @@ export class KnowledgeIndex {
       const tf = new Map<string, number>();
       const ws = toks(text);
       ws.forEach((w) => tf.set(w, (tf.get(w) || 0) + 1));
-      // Words in a section's heading say what it is about: they count three times.
       toks(heading).forEach((w) => tf.set(w, (tf.get(w) || 0) + 2));
       tf.forEach((_, w) => this.df.set(w, (this.df.get(w) || 0) + 1));
       total += ws.length;
@@ -341,25 +305,20 @@ export class KnowledgeIndex {
     this.devicesWithDocs = [...new Set(docs.map(devOf).filter(Boolean))];
   }
 
-  /** Manual entries for the error codes mentioned in a fault report; the selected device's entries first. */
   lookupCodes(query: string, devKey: string, limit = 5): CodeEntry[] {
     return this.codesNamed(codesInQuery(query), devKey, limit);
   }
 
-  /** Manual entries for the given (normalised) codes. */
   codesNamed(codes: string[], devKey: string, limit = 5): CodeEntry[] {
     const found = codes.flatMap((c) => this.codes.get(c) ?? []);
-    // With a device selected, another device's "E21" would be a wrong answer: only that device's codes count.
     const same = deviceMatcher(devKey);
     return (devKey ? found.filter((e) => same(e.device)) : found).slice(0, limit);
   }
 
-  /** Whether any manual defines this (normalised) code, for the given device when one is selected. */
   knowsCode(code: string, devKey: string): boolean {
     return this.codesNamed([code], devKey, 1).length > 0;
   }
 
-  /** Every code a device's manuals define (for the quick list under the device selector). */
   codesOf(devKey: string, limit = 40): CodeEntry[] {
     const same = deviceMatcher(devKey);
     return [...this.codes.values()].flat().filter((e) => same(e.device)).slice(0, limit);
@@ -369,7 +328,6 @@ export class KnowledgeIndex {
     const q = toks(query);
     const N = this.entries.length;
     if (!q.length || !N) return [];
-    // Each query word also looks for its translations/synonyms, at reduced weight.
     const terms = new Map<string, number>();
     for (const w of q) {
       terms.set(w, Math.max(terms.get(w) ?? 0, IS_CODE.test(w) ? 2.5 : 1));
@@ -391,14 +349,12 @@ export class KnowledgeIndex {
       if (s <= 0) continue;
       if (devKey) {
         if (same(e.dev)) s *= 2.2;
-        // When we hold this device's own manual, another device's procedure is more likely to mislead than help.
         else if (e.dev && (e.type === 'sol' || deviceHasDocs)) s *= 0.5;
       }
       if (e.type === 'sol' && solStatus(e.sol) === 'ver') s *= 1.6;
       res.push({ e, s });
     }
     res.sort((a, b) => b.s - a.s);
-    // A section that shares one common word with the report is noise next to one that matches it well.
     const floor = res.length ? res[0].s * RELEVANCE_FLOOR : 0;
     return res.filter((x) => x.s >= floor);
   }
@@ -412,7 +368,6 @@ export class KnowledgeIndex {
   }
 }
 
-/** Loose prefix match used by list filters (solutions, market). */
 export function prefixMatchCount(query: string, haystack: string): number {
   const f = toks(query);
   const ws = toks(haystack);

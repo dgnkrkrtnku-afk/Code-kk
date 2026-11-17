@@ -1,23 +1,11 @@
-// Environment-driven settings with production-safe defaults.
-
 export const isProd = () => process.env.NODE_ENV === 'production';
 
-/**
- * Demo payments let "card" purchases succeed without charging. They are OFF unless switched on
- * explicitly, so a server that was set up in a hurry can never give plans away by accident.
- */
 export const demoPayments = (): boolean => process.env.DEMO_PAYMENTS === 'true';
 
-/**
- * Without an SMTP server, e-mailed codes (address verification, password reset) can be printed in the
- * server log for local testing. A code in a log is as good as the mailbox, so this is opt-in and never
- * happens in production. PRINT_RESET_CODES is the older name of the same switch.
- */
 export const printEmailCodes = (): boolean =>
   (process.env.PRINT_EMAIL_CODES === 'true' || process.env.PRINT_RESET_CODES === 'true') && !isProd();
 
 export const MIN_ADMIN_TOKEN = 24;
-/** The developer key, or '' when unset or too short to be safe against guessing. */
 export function adminToken(): string {
   const t = process.env.ADMIN_TOKEN || '';
   return t.length >= MIN_ADMIN_TOKEN ? t : '';
@@ -29,19 +17,16 @@ export function rtdnSecret(): string {
   return t.length >= MIN_RTDN_SECRET ? t : '';
 }
 
-/** Points given to a new account. They are worth money once real payments are on, so default to 0 then. */
 export function welcomePoints(): number {
   const v = Number(process.env.WELCOME_POINTS);
   if (process.env.WELCOME_POINTS !== undefined && Number.isFinite(v) && v >= 0) return Math.floor(v);
   return demoPayments() ? 500 : 0;
 }
 
-/** Origins allowed to call the API from a browser. Native apps are not subject to CORS. */
 export function corsOrigins(): string[] {
   return (process.env.CORS_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
-/** Things worth fixing before real users arrive. Printed at startup. */
 export function securityWarnings(o: { play: boolean; mail: boolean; encrypted: boolean }): string[] {
   const w: string[] = [];
   const prod = isProd();

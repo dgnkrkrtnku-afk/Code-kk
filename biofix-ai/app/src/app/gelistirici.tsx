@@ -10,7 +10,6 @@ import { MONO } from '../lib/theme';
 import type { AdminOverview, Source } from '../lib/types';
 import { useLoad } from '../lib/use-load';
 
-/** Developer panel: manuals, search test, training revenue. Unlocked by the admin token. */
 export default function Developer() {
   const { c, t, api, me, money, toast, errText, bump } = useApp();
   const { data, setData, error, reload } = useLoad(() => api.get<AdminOverview>('/admin/overview'), []);
@@ -26,11 +25,9 @@ export default function Developer() {
     return () => clearTimeout(h);
   }, [test, api]);
 
-  // The screen may be left while a long AI job is running; stop touching its state then.
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
-  // While the AI is still indexing a manual, keep the list fresh.
   const indexing = !!data?.docs.some((d) => d.ai?.status === 'running');
   useEffect(() => {
     if (!indexing) return;
@@ -38,7 +35,6 @@ export default function Developer() {
     return () => clearInterval(h);
   }, [indexing, reload]);
 
-  /** Wait for the server to finish reading a scanned PDF, showing how far it is. */
   async function waitForJob(id: string): Promise<string> {
     type Job = { status: 'running' | 'done' | 'failed'; done: number; total: number; text: string; error: string };
     let dropped = 0;
@@ -48,7 +44,6 @@ export default function Developer() {
         j = await api.get<Job>(`/admin/jobs/${id}`);
         dropped = 0;
       } catch (e) {
-        // The reading goes on at the server; a short loss of signal should not throw away minutes of work.
         if ((e as ApiError).code !== 'network' || ++dropped > 8) throw e;
         await new Promise((r) => setTimeout(r, 3000));
         continue;
@@ -61,7 +56,6 @@ export default function Developer() {
     }
   }
 
-  /** Add a manual from a file. `ai` forces the AI to read a PDF even when it has a text layer (tables, diagrams, poor scans). */
   async function fromFile(ai = false) {
     try {
       const f = await pickManual();
@@ -69,12 +63,10 @@ export default function Developer() {
       let text = '';
       setBusy(t('k_reading'));
       if (f.kind === 'text') {
-        // Decoded on the server: old text files are often not UTF-8, which is all a phone can read.
         text = (await api.post<{ text: string }>('/admin/ingest-text', { data: f.data }, undefined, 120_000)).text;
       } else {
         const r = await api.post<{ mode: 'text' | 'ai'; scanned: number; text?: string; job?: string }>('/admin/ingest-pdf', { data: f.data, name: f.name, ai }, undefined, 240_000);
         text = r.mode === 'ai' && r.job ? await waitForJob(r.job) : r.text || '';
-        // Without AI on the server the scanned pages of a mixed manual are missing from the text: say so.
         if (r.mode === 'text' && r.scanned > 0) toast(t('k_scanned_n', r.scanned));
       }
       if (!alive.current) return;
@@ -87,7 +79,6 @@ export default function Developer() {
     }
   }
 
-  /** Add a manual from photographed pages: one from the camera, or several from the gallery in page order. */
   async function fromPages(source: 'camera' | 'library') {
     if (!me?.ai) { toast(t('k_ocr_need')); return; }
     try {
@@ -213,7 +204,6 @@ export default function Developer() {
                 <Tag>{t(d.kind === 'sample' ? 'k_sample' : 'k_manual')}</Tag>
                 {d.codes ? <Tag>{t('k_codes_n', d.codes)}</Tag> : null}
               </Row>
-              {/* The AI pass that makes this manual findable from a fault description in either language. */}
               {d.ai?.status === 'running' ? (
                 <Row style={{ marginTop: 8 }}><ActivityIndicator size="small" color={c.cyan} /><P small muted>{t('k_ai_running', d.ai.done, d.ai.total)}</P></Row>
               ) : d.ai?.status === 'done' ? (

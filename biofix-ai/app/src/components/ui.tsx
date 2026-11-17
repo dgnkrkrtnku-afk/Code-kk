@@ -1,4 +1,3 @@
-// Small design-system primitives mirroring the prototype's CSS classes.
 import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
@@ -138,7 +137,6 @@ export function Input(props: TextInputProps & { label?: string; multiline?: bool
   );
 }
 
-/** Dropdown rendered as a bottom-sheet list (no native picker dependency). */
 export function Select<V extends string>({ label, value, options, onChange, compact, half }: {
   label?: string; value: V; options: { value: V; label: string }[]; onChange: (v: V) => void; compact?: boolean; half?: boolean;
 }) {
@@ -235,7 +233,6 @@ export function Note({ children }: { children: ReactNode }) {
   );
 }
 
-/** Collapsible block — the prototype's <details>. */
 export function Details({ title, children, defaultOpen, link, onToggle }: {
   title: ReactNode; children: ReactNode; defaultOpen?: boolean; link?: boolean; onToggle?: (open: boolean) => void;
 }) {
@@ -322,7 +319,6 @@ export function ErrorBox({ msg, onRetry }: { msg: string; onRetry?: () => void }
   );
 }
 
-/** Points banner (navy) used in Solutions and Plans. */
 export function PointsBanner({ action }: { action: ReactNode }) {
   const { c, t, num, me } = useApp();
   return (

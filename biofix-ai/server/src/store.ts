@@ -1,4 +1,3 @@
-// Small JSON-file store. Good enough for a pilot; swap for Postgres/SQLite behind the same functions later.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
@@ -10,12 +9,10 @@ import { SEED_COURSES, SEED_DOCS, SEED_LISTINGS, SEED_REVIEWS, SEED_SOLUTIONS } 
 import type { Db, User } from './types.js';
 
 export const uid = () => randomUUID().replace(/-/g, '').slice(0, 16);
-/** The calendar the daily allowances and the dates shown to users follow (IANA name, e.g. Europe/Istanbul). */
 const dayFormat = (() => {
   const make = (timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   try { return make(process.env.APP_TIMEZONE || 'Europe/Istanbul'); } catch { return make('UTC'); }
 })();
-/** Today's date as YYYY-MM-DD where the users are, so "today's" allowance does not roll over at 03:00 at night. */
 export const todayKey = (now: Date | number = Date.now()) => dayFormat.format(now);
 
 function seedDb(): Db {
@@ -41,12 +38,9 @@ function seedDb(): Db {
   };
 }
 
-/* ------------------------------------------------------------------ encryption at rest */
-
-// File layout when encrypted: "BFX1" | 12-byte nonce | 16-byte auth tag | AES-256-GCM ciphertext.
+// encrypted file: "BFX1" | nonce (12) | auth tag (16) | ciphertext
 const MAGIC = Buffer.from('BFX1');
 
-/** Parse DATA_ENCRYPTION_KEY: 32 random bytes as base64 (openssl rand -base64 32) or 64 hex characters. */
 export function parseDataKey(raw: string | undefined): Buffer | null {
   if (!raw) return null;
   const v = raw.trim();
@@ -70,17 +64,13 @@ function decrypt(file: Buffer, key: Buffer): Buffer {
   return Buffer.concat([decipher.update(file.subarray(32)), decipher.final()]);
 }
 
-/* ------------------------------------------------------------------ store */
-
 export class Store {
   db: Db;
   private readonly kb = new KnowledgeIndex();
   private stale = true;
-  /** Changes whenever manuals or solutions change; cached answers made from older knowledge are not reused. */
   kbVersion = 0;
   private timer: NodeJS.Timeout | null = null;
 
-  /** @param key 32-byte key; when given, the file is encrypted with AES-256-GCM. */
   constructor(private file: string | null, private key: Buffer | null = null) {
     this.db = this.load();
     this.purge();
@@ -101,24 +91,18 @@ export class Store {
         throw new Error(`${this.file} could not be decrypted: DATA_ENCRYPTION_KEY is wrong or the file is damaged.`);
       }
     } else {
-      json = raw; // plain file from before encryption was switched on; it is encrypted on the next save
+      json = raw;
     }
     const db = JSON.parse(json.toString('utf8')) as Db;
-    // v1 files predate accounts: add the new tables. Device-only users have no e-mail and can't sign in.
     db.sessions ??= {};
     db.resetCodes ??= {};
     db.verifyCodes ??= {};
     db.purchases ??= {};
-    // An AI indexing pass that was running when the server stopped did not finish.
     for (const d of db.docs) if (d.ai?.status === 'running') d.ai.status = 'failed';
     db.version = 2;
     return db;
   }
 
-  /**
-   * The search index over manuals and solutions. Rebuilding reads every section again, so it is put off
-   * until the next search: a burst of changes (indexing a manual, a run of new solutions) costs one rebuild.
-   */
   get index(): KnowledgeIndex {
     if (this.stale) {
       this.kb.rebuild(this.db.docs, this.db.sols);
@@ -127,18 +111,15 @@ export class Store {
     return this.kb;
   }
 
-  /** Call after manuals or solutions change. */
   reindex() {
     this.stale = true;
     this.kbVersion++;
   }
 
-  /** Call when what the AI is told changed but the searchable text did not (a vote, a solution cleared by a developer). */
   touchKb() {
     this.kbVersion++;
   }
 
-  /** Debounced write so bursts of changes cost one disk write. */
   save() {
     if (!this.file) return;
     if (this.timer) return;
@@ -152,12 +133,10 @@ export class Store {
     fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
     const plain = Buffer.from(JSON.stringify(this.db), 'utf8');
     const tmp = this.file + '.tmp';
-    // 0600: readable by the server's own OS user only. Write-then-rename keeps the old file intact on a crash.
     fs.writeFileSync(tmp, this.key ? encrypt(plain, this.key) : plain, { mode: 0o600 });
     fs.renameSync(tmp, this.file);
   }
 
-  /** Remove expired sessions and reset codes. */
   purge(now = Date.now()) {
     let changed = false;
     for (const [k, v] of Object.entries(this.db.sessions)) {
@@ -169,15 +148,12 @@ export class Store {
     for (const [k, v] of Object.entries(this.db.verifyCodes)) {
       if (v.expiresAt < now) { delete this.db.verifyCodes[k]; changed = true; }
     }
-    // An account whose address was never proven holds no rights; after a week it is removed.
     for (const u of Object.values(this.db.users)) {
-      // Only registrations made since verification exists (`false`); older accounts (no value) verify at their next sign-in.
+      // emailVerified undefined = account created before verification existed, keep it
       if (u.emailVerified === false && u.email && now - Date.parse(u.createdAt) > UNVERIFIED_KEEP_MS) { this.deleteUser(u.id); changed = true; }
     }
     if (changed) this.save();
   }
-
-  /* ---------- users and sessions */
 
   findByEmail(email: string): User | undefined {
     return Object.values(this.db.users).find((u) => u.email === email);
@@ -196,7 +172,6 @@ export class Store {
     return u;
   }
 
-  /** Delete an account and everything it published. Purchase records are kept so tokens can't be reused. */
   deleteUser(id: string) {
     const db = this.db;
     const email = db.users[id]?.email;
@@ -215,7 +190,6 @@ export class Store {
 
   addSession(key: string, userId: string, now = Date.now()) {
     this.db.sessions[key] = { userId, createdAt: now, lastSeen: now };
-    // Keep only the most recently used sessions so a stolen password can't pile up thousands of them.
     const mine = Object.entries(this.db.sessions).filter(([, v]) => v.userId === userId).sort((a, b) => b[1].lastSeen - a[1].lastSeen);
     for (const [k] of mine.slice(MAX_SESSIONS_PER_USER)) delete this.db.sessions[k];
     this.save();
@@ -228,8 +202,6 @@ export class Store {
     this.save();
   }
 
-  /* ---------- usage and points */
-
   usedToday(u: User): number {
     if (u.usage.d !== todayKey()) u.usage = { d: todayKey(), n: 0 };
     return u.usage.n;
@@ -241,10 +213,6 @@ export class Store {
     u.ledger = u.ledger.slice(0, 40);
   }
 
-  /**
-   * Points for teaching, voting or having a solution verified, limited per day so they can't be farmed.
-   * Returns the points given (0 once today's limit is reached).
-   */
   reward(u: User, kind: keyof typeof DAILY_REWARDS): number {
     const today = todayKey();
     if (!u.earned || u.earned.d !== today) u.earned = { d: today, teach: 0, vote: 0, verified: 0 };

@@ -1,4 +1,3 @@
-// Demo content ported from the BioFix AI prototype. Manual texts are sample/educational content.
 import type { Course, Listing, Review, SeedDoc, SeedSolution } from './types.js';
 
 export const SEED_DOCS: SeedDoc[] = [

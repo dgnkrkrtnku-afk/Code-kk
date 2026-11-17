@@ -28,16 +28,12 @@ const VERDICT: Record<Reading['status'], [Tone, string, string]> = {
   ok: ['ok', '✓', 'rd_ok'], low: ['bad', '↓', 'rd_low'], high: ['bad', '↑', 'rd_high'], unknown: ['info', '?', 'rd_unknown'],
 };
 
-/**
- * Where the technician enters what was measured at a step. The server compares it with the value
- * the step expects and answers at once: within range, low or high.
- */
 function ReadingRow({ x, i, onChange }: { x: HistoryItem; i: number; onChange: (x: HistoryItem) => void }) {
   const { c, t, api, toast, errText } = useApp();
   const saved = x.readings?.[i];
   const [value, setValue] = useState(saved?.value ?? '');
   const [busy, setBusy] = useState(false);
-  const sending = useRef(false); // leaving the field and pressing Save both ask to save: once is enough
+  const sending = useRef(false);
 
   async function save() {
     const v = value.trim();
@@ -77,18 +73,13 @@ function ReadingRow({ x, i, onChange }: { x: HistoryItem; i: number; onChange: (
   );
 }
 
-/**
- * The diagnosis "work order" (föy). While the AI is still writing, `x` is null and `res` holds
- * what has arrived so far; the sections fill in from top to bottom.
- */
 export function Report({ x, res, dev, onChange, onTeach, onRegenerate }: {
   x: HistoryItem | null; res: Diagnosis; dev: string; onChange: (x: HistoryItem) => void; onTeach: () => void;
-  /** Ask the AI again instead of showing the stored answer. */
   onRegenerate?: () => void;
 }) {
   const { c, t, api, me, errText } = useApp();
   const [fq, setFq] = useState('');
-  const [live, setLive] = useState<{ q: string; a: string } | null>(null); // the follow-up answer being written
+  const [live, setLive] = useState<{ q: string; a: string } | null>(null);
   const [fErr, setFErr] = useState('');
   const r = res;
   const streaming = !x;
@@ -144,7 +135,6 @@ export function Report({ x, res, dev, onChange, onTeach, onRegenerate }: {
           )}
         </View>
         <View style={{ padding: 14 }}>
-          {/* Confidence and grounding are only meaningful once the answer is complete. */}
           {x ? (
             <Row wrap style={{ marginBottom: 10 }}>
               <Badge tone={LVL[r.confidence][0]}>{`${LVL[r.confidence][2]} ${t('r_conf')}: ${t(LVL[r.confidence][1])}`}</Badge>
@@ -166,7 +156,6 @@ export function Report({ x, res, dev, onChange, onTeach, onRegenerate }: {
             </View>
           ) : null}
 
-          {/* What the supplied data shows: readings in the report, lines of an attached log, photos. */}
           {r.findings?.length ? <H3>{t('fd_title')}</H3> : null}
           {r.findings?.map((f, i) => (
             <Row key={i} style={{ alignItems: 'flex-start', marginBottom: 9 }} gap={10}>

@@ -1,7 +1,5 @@
-// Strings added for the native app (sign-in, payments, server connection, errors) on top of the prototype's set.
 export const EXTRA = {
   tr: {
-    // connection / generic
     h_server: 'Sunucu adresi', h_server_ph: 'https://api.ornek.com', h_server_dev: 'Yalnızca geliştirme sürümünde değiştirilebilir.',
     h_name: 'Görünen ad', h_name_ph: 'Örn. Ayşe K.',
     h_admin: 'Geliştirici anahtarı', h_admin_ph: 'Yalnızca geliştiriciler', h_save: 'Kaydet', h_saved: 'Kaydedildi.',
@@ -15,7 +13,6 @@ export const EXTRA = {
     e_slow: 'Çok sık istek gönderildi. Biraz bekleyip yeniden dene.', e_not_image: 'Dosya geçerli bir fotoğraf değil. JPEG ya da PNG dene.',
     retry: 'Yeniden dene', loading: 'Yükleniyor…', camera: 'Kamera', gallery: 'Galeri', pick: 'Seç', show: 'Göster', hide: 'Gizle',
     a_photo_privacy: 'Fotoğrafta ya da dosyada hasta adı, protokol numarası gibi kişisel bilgiler görünmediğinden emin ol.',
-    // assistant: instant results, streaming, attachments
     a_quick: 'Hızlı sonuçlar', a_code: 'Hata kodu', a_ai_writing: 'AI teşhisi yazıyor…', a_first: 'İlk yapılacak',
     a_questions: 'Teşhisi netleştirmek için şunlardan birini yanıtlayabilirsin:',
     a_solved: 'Bu cihazda çözülmüş arızalar', a_codes: 'Bu cihazın hata kodları',
@@ -25,7 +22,6 @@ export const EXTRA = {
     a_photos_max: 'En çok 4 fotoğraf eklenebilir.', a_file_big: 'Dosya çok büyük (en çok yaklaşık 8 MB).',
     e_file_unreadable: 'Dosya okunamadı. Şifresiz bir PDF ya da düz metin dosyası ekle.',
     e_file_long: 'Dosya çok uzun. Kılavuzun tamamını değil, yalnızca arızayla ilgili sayfalarını ekle.',
-    // developer panel: reading manuals
     k_pdf_ai: 'PDF’i AI ile oku', k_pdf_ai_d: '“Dosya seç” taranmış sayfaları kendiliğinden AI ile okur. Bu düğme ise metni olan ama tablo ve şemaları eksik çıkan bir kılavuzun tümünü AI’a okutur; sayfa sayısına göre birkaç dakika sürebilir.',
     k_reading_ai: 'AI sayfaları okuyor: {0} / {1}', k_job_failed: 'AI okuması tamamlanamadı. Yeniden dene.',
     k_pages: 'Sayfa fotoğrafları (galeriden)', k_ocr_n: 'Sayfa okunuyor: {0} / {1}',
@@ -33,7 +29,6 @@ export const EXTRA = {
     k_ai_d: 'AI dizini her bölüme Türkçe ve İngilizce arama sözcükleri ile hata kodlarını ekler; İngilizce kılavuzlar Türkçe arıza tanımıyla bulunur.',
     k_codes_n: '{0} hata kodu',
     f_photo_add: 'Onarım fotoğrafı ekle',
-    // data interpretation
     dt_title: 'Veri özeti', dt_log: 'Günlük, {0} satır', dt_table: 'Tablo, {0} satır',
     dt_errors: '{0} hata satırı', dt_warnings: '{0} uyarı satırı', dt_codes: 'Dosyada geçen hata kodları',
     dt_series: 'Ölçümler', dt_min: 'en az', dt_mean: 'ort.', dt_max: 'en çok', dt_last: 'son',
@@ -58,7 +53,6 @@ export const EXTRA = {
     p_unverified: 'Satıcı henüz doğrulanmadı', d_pending: 'Doğrulama bekleyen ilanlar', d_verify: 'Satıcıyı doğrula', d_none_pending: 'Bekleyen ilan yok.',
     d_pending_d: '“Doğrulanmış satıcı” rozeti yalnızca burada onay verildiğinde görünür. Onaylamadan önce satıcının şirket ve tıbbi cihaz kayıt belgelerini kontrol edin.',
 
-    // sign-in
     au_sub: 'Tıbbi cihaz arızaları için saha asistanı.',
     au_title_in: 'Giriş yap', au_title_up: 'Hesap oluştur', au_email: 'E-posta', au_pass: 'Şifre', au_pass_hint: 'En az 8 karakter',
     au_name: 'Ad Soyad', au_name_hint: 'Öğrettiğin çözümlerde ve yorumlarında görünür.',
@@ -72,21 +66,18 @@ export const EXTRA = {
     au_e_code: 'Kod hatalı ya da süresi dolmuş.', au_e_many: 'Çok fazla deneme yapıldı. Biraz sonra yeniden dene.', au_e_name: 'Adını yaz (en az 2 karakter).',
     e_session: 'Oturumun kapandı. Yeniden giriş yap.',
 
-    // e-mail verification
     ev_title: 'E-postanı doğrula', ev_sub: 'Bu adresin sana ait olduğunu doğrulamak için 6 haneli bir kod gönderdik:',
     ev_verify: 'Doğrula', ev_resend: 'Kodu yeniden gönder', ev_resent: 'Yeni kod gönderildi. Önceki kod artık geçersiz.',
     ev_hint: 'Kod 30 dakika geçerlidir. Gelmediyse gereksiz (spam) klasörüne bak. Adresi yanlış yazdıysan çıkış yapıp doğru adresle yeniden kayıt ol.',
     ev_other: 'Çıkış yap / farklı adres kullan', ev_done: 'E-posta adresin doğrulandı.', ev_ok: 'Doğrulandı',
     ev_e_needed: 'Önce e-posta adresini doğrulamalısın.', e_mail_cfg: 'Sunucuda e-posta gönderimi ayarlanmamış; şu an kayıt alınamıyor.',
 
-    // account
     h_security: 'Hesap ve güvenlik', h_email: 'E-posta', h_logout: 'Çıkış yap', h_logout_all: 'Tüm cihazlardan çıkış yap', h_logged_out_all: 'Tüm cihazlardaki oturumlar kapatıldı.',
     h_change_pass: 'Şifre değiştir', h_cur_pass: 'Mevcut şifre', h_pass_changed: 'Şifren değişti. Diğer cihazlardaki oturumlar kapatıldı.',
     h_delete: 'Hesabı sil', h_delete_c: 'Hesabın, puanların, öğrettiğin çözümler, yorumların, ilanların ve eğitim programların kalıcı olarak silinir. Bu işlem geri alınamaz.',
     h_delete_sub: 'Etkin bir Google Play aboneliğin var. Hesabı silmek aboneliği iptal etmez; önce Google Play’den iptal et.',
     h_delete_p: 'Onaylamak için şifreni yaz', h_deleted: 'Hesabın silindi.',
 
-    // payments
     b_points_t: 'Puan yükle', b_points_d: 'Puanlarla eğitim programı ve abonelik alabilirsin. Puanlar hesabına bağlıdır, başka hesaba aktarılamaz.',
     b_pack: '{0} puan', b_buy: 'Satın al', b_buy_demo: 'Yükle (demo)', b_bought: '{0} puan hesabına eklendi.',
     b_play_pay: 'Ödeme Google Play üzerinden alınır.', b_demo_note: 'Demo modu: ödeme alınmaz.',

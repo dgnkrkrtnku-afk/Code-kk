@@ -10,9 +10,8 @@ delete process.env.ANTHROPIC_API_KEY;
 process.env.ADMIN_TOKEN = 'test-admin-token-0123456789abcdef';
 process.env.PLAY_RTDN_SECRET = 'rtdn-secret-0123456789';
 process.env.AUDIT_LOG = 'off';
-process.env.DEMO_PAYMENTS = 'true'; // these tests exercise the demo purchase paths too
+process.env.DEMO_PAYMENTS = 'true';
 
-/** Stand-in for Google Play: tests put purchases here and the server "verifies" against it. */
 const subs = new Map<string, PlaySubscription>();
 const products = new Map<string, PlayProductPurchase>();
 const acked: string[] = [];
@@ -24,8 +23,8 @@ const play: PlayClient & { subs: typeof subs; products: typeof products; acked: 
   async getProduct(productId, token) { return products.get(`${productId}:${token}`) ?? null; },
 };
 
-const mails: { to: string; code: string }[] = []; // password reset codes
-const verifyCodes = new Map<string, string>();     // latest address verification code per mailbox
+const mails: { to: string; code: string }[] = [];
+const verifyCodes = new Map<string, string>();
 const mailer = {
   enabled: true,
   async sendResetCode(to: string, code: string) { mails.push({ to, code }); },
@@ -47,7 +46,6 @@ async function call(method: string, path: string, body?: unknown, token = A, ext
   const text = await res.text();
   return { status: res.status, json: (text ? JSON.parse(text) : null) as any };
 }
-/** Register and confirm the e-mailed code, like a real user would. */
 async function register(email: string, name: string, password = 'correct horse') {
   const r = await call('POST', '/auth/register', { email, password, name }, '');
   if (r.status === 201) await call('POST', '/auth/verify', { code: verifyCodes.get(r.json.me.user.email) }, r.json.token);
@@ -68,8 +66,6 @@ before(async () => {
   B = (await register('burak@example.com', 'Burak Ş.')).json.token;
 });
 after(() => server.close());
-
-/* ------------------------------------------------------------------ sign-in */
 
 test('requests without a session are rejected', async () => {
   assert.equal((await call('GET', '/me', undefined, '')).status, 401);
@@ -146,8 +142,6 @@ test('change password needs the current one; delete account removes the user and
   assert.equal(all.json.items.length, 0);
 });
 
-/* ------------------------------------------------------------------ app features */
-
 test('diagnose without AI returns offline sources', async () => {
   const { status, json } = await call('POST', '/diagnose', { q: 'Cihaz açılmıyor güç LED yanıp sönüyor', dev: 'Örnek Hasta Monitörü PM-12' });
   assert.equal(status, 200);
@@ -206,8 +200,6 @@ test('admin endpoints need the token', async () => {
   assert.equal((await call('GET', '/admin/search?q=oklüzyon', undefined, A, h)).json.hits[0].title, 'Pompa');
 });
 
-/* ------------------------------------------------------------------ Google Play */
-
 test('a verified Play subscription activates the plan and is acknowledged', async () => {
   play.subs.set('tok-pro-0001', activeSub('biofix_pro'));
   const r = await call('POST', '/billing/google/subscription', { productId: 'biofix_pro', purchaseToken: 'tok-pro-0001' });
@@ -216,7 +208,6 @@ test('a verified Play subscription activates the plan and is acknowledged', asyn
   assert.equal(r.json.me.user.sub.autoRenew, true);
   assert.ok(!JSON.stringify(r.json).includes('tok-pro-0001'), 'the purchase token is not sent back to the app');
   assert.deepEqual(play.acked, ['tok-pro-0001']);
-  // While a Play subscription is active, the plan can't be switched with points or to free here.
   assert.equal((await call('POST', '/me/plan', { plan: 'free', how: 'card' })).json.error, 'manage_in_play');
 });
 
@@ -234,12 +225,10 @@ test('fake, mismatched, pending and re-used purchases are refused', async () => 
 });
 
 test('an expired or refunded subscription downgrades on the next request and via RTDN', async () => {
-  // Renewal: Google reports a later expiry → plan stays.
   const u = Object.values(store.db.users).find((x) => x.email === 'ayse@example.com')!;
   u.sub!.expiresAt = inDays(-1);
   play.subs.set('tok-pro-0001', activeSub('biofix_pro', { expiresAt: inDays(29), acknowledged: true }));
   assert.equal((await call('GET', '/me')).json.user.plan, 'pro');
-  // Cancelled but still paid for: access continues.
   play.subs.set('tok-pro-0001', activeSub('biofix_pro', { state: 'SUBSCRIPTION_STATE_CANCELED', autoRenew: false, expiresAt: inDays(5) }));
   const note = (n: unknown) => fetch(`${base}/billing/rtdn?token=rtdn-secret-0123456789`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -249,13 +238,11 @@ test('an expired or refunded subscription downgrades on the next request and via
   let me = (await call('GET', '/me')).json;
   assert.equal(me.user.plan, 'pro');
   assert.equal(me.user.sub.autoRenew, false);
-  // Expired: Google says so → free.
   play.subs.set('tok-pro-0001', activeSub('biofix_pro', { state: 'SUBSCRIPTION_STATE_EXPIRED', expiresAt: inDays(-1) }));
   await note({ subscriptionNotification: { purchaseToken: 'tok-pro-0001' } });
   me = (await call('GET', '/me')).json;
   assert.equal(me.user.plan, 'free');
   assert.equal(me.user.sub, null);
-  // The notification endpoint needs its secret.
   const noSecret = await fetch(`${base}/billing/rtdn?token=wrong`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(noSecret.status, 403);
 });
@@ -272,7 +259,6 @@ test('point packs are credited exactly once and clawed back on refund', async ()
   assert.equal((await call('POST', '/billing/google/points', { productId: 'biofix_points_500', purchaseToken: 'tok-nope-001' }, B)).json.error, 'purchase_invalid');
   play.products.set('biofix_points_500:tok-pend-0002', { purchased: false, orderId: '', accountId: null, quantity: 1 });
   assert.equal((await call('POST', '/billing/google/points', { productId: 'biofix_points_500', purchaseToken: 'tok-pend-0002' }, B)).json.error, 'purchase_pending');
-  // Refund → voided purchase notification → points are taken back once.
   const voided = { message: { data: Buffer.from(JSON.stringify({ voidedPurchaseNotification: { purchaseToken: 'tok-pts-0001' } })).toString('base64') } };
   for (let i = 0; i < 2; i++) {
     await fetch(`${base}/billing/rtdn?token=rtdn-secret-0123456789`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(voided) });
@@ -288,7 +274,6 @@ test('demo payments can be switched off', async () => {
     const id = (await call('GET', '/courses', undefined, B)).json.items[1].id;
     assert.equal((await call('POST', `/courses/${id}/buy`, { how: 'card' }, B)).json.error, 'use_points');
     assert.equal((await call('GET', '/me', undefined, B)).json.demoPayments, false);
-    // Without demo mode points are worth money, so a new account starts with none.
     const fresh = await register('nodemo@example.com', 'No Demo');
     assert.equal(fresh.json.me.user.points, 0);
   } finally {

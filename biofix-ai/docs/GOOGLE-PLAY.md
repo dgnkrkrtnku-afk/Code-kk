@@ -3,8 +3,8 @@
 Kod tarafı hazır; bu belge **senin Google tarafında yapman gereken** adımları anlatır. Menü adları
 Google tarafından zaman zaman değiştirilir; aynı adı bulamazsan Play Console'un arama kutusunu kullan.
 
-> Bu akış gerçek bir Android cihazda ve gerçek bir Google Play hesabıyla **henüz denenmedi**
-> (geliştirme ortamında Play yoktu). Sunucu tarafı, Google'ın yanıtlarını taklit eden testlerle doğrulandı.
+> Bu akış gerçek bir Android cihazda ve gerçek bir Google Play hesabıyla **henüz denenmedi**.
+> Sunucu tarafı, Google'ın yanıtlarını taklit eden testlerle doğrulandı.
 > İlk gerçek denemeyi aşağıdaki “Test” bölümündeki gibi, deneme kullanıcılarıyla yap.
 
 ## Nasıl çalışıyor
@@ -24,7 +24,7 @@ iade edilince Google sunucuya haber verir (6. adım) ve plan buna göre güncell
 
 Kimlikler kodda sabittir (`server/src/billing.ts`). Play Console'da **birebir aynı** yazılmalıdır.
 
-**Abonelikler** — her biri için iki temel plan: `monthly` (aylık) ve `yearly` (yıllık)
+**Abonelikler:** her biri için iki temel plan: `monthly` (aylık) ve `yearly` (yıllık)
 
 | Ürün kimliği | Plan | Kodda liste fiyatı (aylık / yıllık) |
 |---|---|---|
@@ -33,7 +33,7 @@ Kimlikler kodda sabittir (`server/src/billing.ts`). Play Console'da **birebir ay
 | `biofix_biz` | Ticari Satıcı | 79 $ / 790 $ |
 | `biofix_org` | Kurum | 249 $ / 2.490 $ |
 
-**Puan paketleri** — tek seferlik, tüketilebilir ürünler (1 $ = 50 puan)
+**Puan paketleri:** tek seferlik, tüketilebilir ürünler (1 $ = 50 puan)
 
 | Ürün kimliği | Puan | Liste fiyatı |
 |---|---|---|

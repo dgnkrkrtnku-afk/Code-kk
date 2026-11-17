@@ -27,12 +27,10 @@ function Shell() {
   const userId = me?.user.id;
   const playOn = !!me?.billing.google;
 
-  // Google Play connection lives as long as someone is signed in.
   useEffect(() => {
     if (!token || !me || !userId) return;
     void startBilling({ api, userId, catalog: me.billing, onMe: setMe });
     return stopBilling;
-    // Restart only when the account or the server's Play setup changes, not on every profile refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, userId, playOn]);
 
@@ -57,7 +55,6 @@ function Shell() {
     );
   }
   if (!me) {
-    // Signed in, but the profile has not arrived yet (app start, or the server is unreachable).
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 14, backgroundColor: c.bg }}>
         <StatusBar style={dark ? 'light' : 'dark'} />

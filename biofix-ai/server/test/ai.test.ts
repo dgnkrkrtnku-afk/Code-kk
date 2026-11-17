@@ -1,5 +1,3 @@
-// The assistant's fast path, streaming, attachments and manual reading — with a fake AI, so these
-// tests check our own plumbing (what is sent, in which order, what is charged), not the model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -11,10 +9,6 @@ const PM12 = 'Örnek Hasta Monitörü PM-12';
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
-/**
- * A PDF made of the given kinds of page: real text (as exported manuals have), a full-page picture
- * with no text (as scans have), or nothing at all (a blank separator page).
- */
 async function pdfOf(kinds: ('text' | 'scan' | 'blank')[]): Promise<string> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -37,10 +31,8 @@ async function proUser(app: Awaited<ReturnType<typeof makeApp>>, email: string) 
   return t;
 }
 
-/* ------------------------------------------------------------------ the instant path */
-
 test('an error code is answered from the manual instantly, without any AI', async () => {
-  const { call, register } = await makeApp(); // no AI configured
+  const { call, register } = await makeApp();
   const t = await register('quick@example.com');
   const r = await call('POST', '/diagnose', { q: 'Ekranda E-21 yazıyor', dev: PM12 }, t);
   assert.equal(r.status, 200);
@@ -48,7 +40,6 @@ test('an error code is answered from the manual instantly, without any AI', asyn
   assert.deepEqual(r.json.quick.codes.map((c: any) => c.code), ['E21']);
   assert.match(r.json.quick.codes[0].text, /J5 yassı kablosunu yeniden oturtun/);
   assert.equal(r.json.quick.codes[0].device, PM12);
-  // Typed without Turkish letters, the verified community fix and the manual section still come up.
   const plain = await call('POST', '/diagnose', { q: 'acilmiyor guc ledi yanip sonuyor', dev: PM12 }, t);
   assert.equal(plain.json.quick.sols[0].status, 'ver');
   assert.match(plain.json.quick.docs[0].h, /açılmıyor/);
@@ -64,8 +55,6 @@ test('the device shortcut lists solved faults and the device\'s error codes', as
   assert.deepEqual((await call('GET', '/quick', undefined, t)).json, { faults: [], codes: [] });
 });
 
-/* ------------------------------------------------------------------ streaming */
-
 test('a streamed diagnosis sends instant results first, then the answer as it grows, then the saved record', async () => {
   const { service, seen } = fakeAi({ partials: [{ summary: 'Güç kartı' }, { summary: 'Güç kartı arızası', firstAction: 'TP2' }] });
   const { stream, call, register } = await makeApp(service);
@@ -80,7 +69,6 @@ test('a streamed diagnosis sends instant results first, then the answer as it gr
   const item = r.events[3].item;
   assert.equal(item.res.firstAction, 'TP2 noktasını ölç.');
   assert.equal(item.codes[0].code, 'E21', 'the matched code is kept with the record');
-  // The AI was given the code entry and the manual sections, and the request was charged once.
   assert.equal(seen.inputs[0].codes[0].code, 'E21');
   assert.ok(seen.inputs[0].hits.length > 0);
   const me = (await call('GET', '/me', undefined, t)).json;
@@ -138,12 +126,9 @@ test('a follow-up answer streams piece by piece and is saved', async () => {
   assert.equal(text, 'C14 bir ESR metre ile ölçülür.');
   assert.deepEqual(r.events.at(-1).item.follow, [{ q: 'C14 nasıl ölçülür?', a: text }]);
   assert.deepEqual(seen.followUps, ['C14 nasıl ölçülür?']);
-  // Still available without streaming.
   const plain = await call('POST', `/history/${id}/follow-up`, { q: 'Başka?' }, t);
   assert.equal(plain.json.item.follow.length, 2);
 });
-
-/* ------------------------------------------------------------------ attachments */
 
 test('several photos and a PDF or text file can be attached on a paid plan; they are checked first', async () => {
   const { service, seen } = fakeAi();
@@ -168,7 +153,6 @@ test('several photos and a PDF or text file can be attached on a paid plan; they
   const file = seen.inputs[1].file;
   assert.ok(file?.kind === 'text' && file.text.includes('PSU comm timeout'));
 
-  // Refused before any AI call:
   const before = seen.calls;
   const refuse = async (body: unknown) => (await call('POST', '/diagnose', body, t)).json.error;
   assert.equal(await refuse({ q: 'x', images: [img, img, img, img, img] }), 'invalid_input', 'at most four photos');
@@ -213,8 +197,6 @@ test('a half-written or malformed model answer is turned into a safe, complete s
   assert.deepEqual(normalizeDiagnosis({ summary: 'x' }, 0, 0).findings, []);
 });
 
-/* ------------------------------------------------------------------ device label */
-
 test('the device is read from a label photo, with a daily limit', async () => {
   const { service, seen } = fakeAi();
   const { call, register } = await makeApp(service);
@@ -227,8 +209,6 @@ test('the device is read from a label photo, with a daily limit', async () => {
   assert.equal((await call('POST', '/identify-device', { image: { data: JPEG, mediaType: 'image/jpeg' } }, t)).status, 429);
   assert.equal(seen.labels, 20);
 });
-
-/* ------------------------------------------------------------------ reading manuals */
 
 test('a PDF with a text layer is read directly; a scanned one is read by the AI in page groups with progress', async () => {
   const { service, seen } = fakeAi();
@@ -255,11 +235,9 @@ test('a PDF with a text layer is read directly; a scanned one is read by the AI 
   assert.equal(job.status, 'done');
   assert.deepEqual([job.done, job.total], [3, 3], 'ten pages in groups of four');
   assert.deepEqual([...seen.pdfs].sort(), ['Scanned manual p.1-4', 'Scanned manual p.5-8', 'Scanned manual p.9-10']);
-  // The text is in page order whatever order the groups finished in.
   assert.ok(job.text.indexOf('p.1-4') < job.text.indexOf('p.5-8') && job.text.indexOf('p.5-8') < job.text.indexOf('p.9-10'));
   assert.equal((await call('GET', `/admin/jobs/${scanned.json.job}`, undefined, t)).status, 403);
 
-  // "Read with AI" can be forced for a PDF whose text layer misses tables and diagrams.
   assert.equal((await post({ data: await pdf(2, true), ai: true })).json.mode, 'ai');
   assert.equal((await post({ data: Buffer.from('%PDF-1.4 broken').toString('base64') })).json.error, 'pdf_failed');
 });
@@ -274,7 +252,6 @@ test('without an AI key a scanned PDF is refused with a clear reason', async () 
   const direct = await post(await pdf(2, true));
   assert.deepEqual([direct.mode, direct.scanned], ['text', 0]);
   assert.doesNotMatch(direct.text, /-- \d+ of \d+ --/, 'no page markers in the manual text');
-  // Part of the manual is scanned: the readable pages are returned, and the app is told the rest is missing.
   const mixed = await post(await pdfOf(['text', 'scan', 'scan', 'text', 'blank']));
   assert.deepEqual([mixed.mode, mixed.pages, mixed.scanned], ['text', 5, 2]);
   assert.match(mixed.text, /Page 1 line 1/);
@@ -295,14 +272,12 @@ test('in a manual that is partly scanned the AI reads only the pages without tex
     await new Promise((res) => setTimeout(res, 10));
   }
   assert.equal(job.status, 'done');
-  // Page 3 on its own, pages 5-9 as a group of four and one more; the blank page 10 costs nothing.
   assert.deepEqual([...seen.pdfs].sort(), ['Mixed p.3-3', 'Mixed p.5-8', 'Mixed p.9-9']);
   assert.deepEqual([job.done, job.total], [3, 3]);
   const order = ['Page 1 line 1', 'Page 2 line 1', 'Mixed p.3-3', 'Page 4 line 1', 'Mixed p.5-8', 'Mixed p.9-9', 'Page 11 line 1'].map((x) => job.text.indexOf(x));
   assert.ok(order.every((at) => at >= 0), 'every page is in the text');
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'in page order');
 
-  // A manual with text on every page and a blank separator needs no AI at all.
   const before = seen.pdfs.length;
   const plain = await call('POST', '/admin/ingest-pdf', { data: await pdfOf(['text', 'blank', 'text']) }, t, ADMIN);
   assert.deepEqual([plain.json.mode, plain.json.scanned], ['text', 0]);
@@ -320,7 +295,6 @@ test('a new manual is indexed by the AI in the background: Turkish search words 
   assert.deepEqual(store.db.docs[0].ai, { status: 'done', done: 12, total: 12 });
   assert.deepEqual(seen.indexed.map((b) => b.length), [10, 2], 'sections go to the AI ten at a time');
 
-  // A Turkish report now finds the English section, and its error code answers instantly.
   const r = await call('POST', '/diagnose', { q: 'hava kaçağı var, P07 hatası', dev: 'Acme A1' }, t);
   assert.equal(r.json.quick.docs[0].h, 'Section 7');
   assert.equal(r.json.quick.codes[0].text, 'Pressure too low. Check the tubing.');
@@ -328,7 +302,6 @@ test('a new manual is indexed by the AI in the background: Turkish search words 
   assert.deepEqual(overview.docs[0].ai, { status: 'done', done: 12, total: 12 });
   assert.equal(overview.docs[0].codes, 1);
 
-  // Indexing can be re-run, e.g. for a manual added before the AI key was set.
   assert.equal((await call('POST', `/admin/docs/${added.json.id}/index`, {}, t, ADMIN)).status, 200);
   assert.equal((await call('POST', `/admin/docs/${added.json.id}/index`, {}, t)).status, 403);
 });
@@ -357,7 +330,6 @@ test('re-running a failed indexing pass continues with the sections that are sti
     ...service,
     async indexSections(title: string, device: string, chunks: { h: string; t: string }[]) {
       calls.push(chunks.map((c) => c.h));
-      // The second batch of the first run fails (for example the API is overloaded).
       if (calls.length === 2 && failNext) { failNext = false; throw new AiError('generic', 'boom'); }
       return service.indexSections(title, device, chunks);
     },
@@ -384,7 +356,7 @@ test('one section the AI cannot index does not spoil the rest of its batch', asy
     ...service,
     async indexSections(title: string, device: string, chunks: { h: string; t: string }[]) {
       sizes.push(chunks.length);
-      if (chunks.some((c) => c.h === 'Part 3')) throw new AiError('invalid_json'); // e.g. the answer was cut off
+      if (chunks.some((c) => c.h === 'Part 3')) throw new AiError('invalid_json');
       return chunks.map(() => ({ keywords: 'sızıntı leak', codes: [] }));
     },
   };
@@ -397,8 +369,6 @@ test('one section the AI cannot index does not spoil the rest of its batch', asy
   assert.deepEqual(store.db.docs[0].chunks.map((c) => c.k), ['sızıntı leak', 'sızıntı leak', '', 'sızıntı leak', 'sızıntı leak', 'sızıntı leak']);
   assert.deepEqual(sizes, [6, 3, 2, 1, 3], 'the batch is halved until the bad section is alone');
 });
-
-/* ------------------------------------------------------------------ reading the model's answer */
 
 const reply = (stop_reason: string, ...content: unknown[]) => ({ stop_reason, content }) as unknown as Parameters<typeof replyText>[0];
 const textBlock = (text: string) => ({ type: 'text', text });
@@ -416,12 +386,10 @@ test('a model answer is parsed and checked; refused or cut-off answers are error
 
 test('an answer finished by the fallback model is read whole, whether it continued or started again', () => {
   const marker = { type: 'fallback', from: { model: 'a' }, to: { model: 'b' } };
-  // The fallback model continued the half-written document.
   assert.deepEqual(
     parseReply(AnswerZ, reply('end_turn', textBlock('{"summary":"ok","ste'), marker, textBlock('ps":["a","b"]}'))),
     { summary: 'ok', steps: ['a', 'b'] },
   );
-  // The fallback model started the document again.
   assert.deepEqual(
     parseReply(AnswerZ, reply('end_turn', textBlock('{"summary":"first try","ste'), marker, textBlock('{"summary":"second","steps":[]}'))),
     { summary: 'second', steps: [] },
@@ -433,7 +401,6 @@ test('an attached log in an old Turkish encoding reaches the AI readable; a bina
   const { service, seen } = fakeAi();
   const app = await makeApp(service);
   const t = await proUser(app, 'enc@example.com');
-  // "Şarj ünitesi ısınıyor" in Windows-1254
   const ansi = Buffer.from([0xde, 0x61, 0x72, 0x6a, 0x20, 0xfc, 0x6e, 0x69, 0x74, 0x65, 0x73, 0x69, 0x20, 0xfd, 0x73, 0xfd, 0x6e, 0xfd, 0x79, 0x6f, 0x72]);
   const ok = await app.call('POST', '/diagnose', { q: 'günlük ekte', dev: '', file: { name: 'servis.log', mediaType: 'text/plain', data: ansi.toString('base64') } }, t);
   assert.equal(ok.status, 200);
@@ -446,7 +413,6 @@ test('an attached log in an old Turkish encoding reaches the AI readable; a bina
   assert.equal(bad.json.error, 'file_unreadable');
   assert.equal(seen.calls, calls, 'nothing was sent to the AI');
 
-  // The developer panel uses the same decoder for manuals saved as text files.
   const manual = await app.call('POST', '/admin/ingest-text', { data: ansi.toString('base64') }, t, ADMIN);
   assert.equal(manual.json.text, 'Şarj ünitesi ısınıyor');
   assert.equal((await app.call('POST', '/admin/ingest-text', { data: ansi.toString('base64') }, t)).status, 403);
@@ -476,17 +442,13 @@ test('with a device selected only its own manual and solutions are used; an unkn
   assert.ok(sent.hits.every((e) => e.doc.model === 'Hasta Monitörü PM-12'), 'the AI is not handed another device\'s procedure');
   assert.ok(sent.sols.every((e) => e.sol.model === 'Hasta Monitörü PM-12'));
 
-  // Nobody has written about this device yet: similar faults on other devices are better than nothing.
   const unknown = await app.call('POST', '/diagnose', { q, dev: 'Acme Monitor Z1' }, t);
   assert.ok(unknown.json.quick.sols.some((x: any) => x.model === 'MX450'));
-  // No device chosen: everything is searched.
   const any = await app.call('POST', '/diagnose', { q: 'batarya kapasite testi', dev: '' }, t);
   assert.ok(new Set(any.json.quick.docs.map((d: any) => d.title)).size > 1, 'sections from more than one manual');
   const mine = await app.call('POST', '/diagnose', { q: 'batarya kapasite testi', dev: PM12 }, t);
   assert.deepEqual([...new Set(mine.json.quick.docs.map((d: any) => d.title))], ['Hasta monitörü güç kartı arıza giderme']);
 });
-
-/* ------------------------------------------------------------------ speed: stored answers, instant search */
 
 test('the same plain-text fault asked again is answered at once from the stored answer, until the knowledge changes', async () => {
   const { service, seen } = fakeAi();
@@ -499,7 +461,6 @@ test('the same plain-text fault asked again is answered at once from the stored 
   assert.equal(first.json.item.stored, undefined);
   assert.equal(seen.calls, 1);
 
-  // The same person again, and somebody else typing it without Turkish letters and in capitals.
   const again = await ask(a, { q: 'Şarj süresi uzadı', dev: 'Örnek Defibrilatör DF-200' });
   const other = await ask(b, { q: '  SARJ SURESI   UZADI ', dev: 'ornek defibrilator df-200' });
   assert.deepEqual([again.json.item.stored, other.json.item.stored], [true, true]);
@@ -509,19 +470,16 @@ test('the same plain-text fault asked again is answered at once from the stored 
   assert.equal((await app.call('GET', '/me', undefined, a)).json.user.usedToday, 1, 'a stored answer does not use up the allowance');
   assert.equal((await app.call('GET', '/me', undefined, b)).json.user.usedToday, 0);
 
-  // Not shared across devices or languages; "generate again" skips the stored answer.
   await ask(b, { q: 'Şarj süresi uzadı', dev: '' });
   await ask(b, { q: 'Şarj süresi uzadı', dev: 'Örnek Defibrilatör DF-200' }, { 'x-lang': 'en' });
   const fresh = await ask(b, { q: 'Şarj süresi uzadı', dev: 'Örnek Defibrilatör DF-200', fresh: true });
   assert.equal(fresh.json.item.stored, undefined);
   assert.equal(seen.calls, 4);
 
-  // A stored answer goes out as a stream too: instant results, then the record.
   const streamed = await app.stream('/diagnose', { q: 'Şarj süresi uzadı', dev: 'Örnek Defibrilatör DF-200' }, a);
   assert.deepEqual(streamed.events.map((e) => e.type), ['quick', 'done']);
   assert.equal(streamed.events[1].item.stored, true);
 
-  // New knowledge (a solution is taught, a vote changes what is verified) outdates stored answers.
   await app.call('POST', '/solutions', { brand: 'Örnek', model: 'Defibrilatör DF-200', symptom: 'Şarj süresi 15 saniyeyi geçiyor', steps: '1. Bataryayı test et\n2. Kapasite düşükse değiştir' }, b);
   const after = await ask(a, { q: 'Şarj süresi uzadı', dev: 'Örnek Defibrilatör DF-200' });
   assert.equal(after.json.item.stored, undefined);
@@ -537,7 +495,6 @@ test('questions with a photo or a file are never answered from a stored answer',
   const second = await app.call('POST', '/diagnose', body, t);
   assert.equal(second.json.item.stored, undefined);
   assert.equal(seen.calls, 2);
-  // ...and the text-only version of the same question is a different question.
   await app.call('POST', '/diagnose', { q: 'Ekranda çizgiler var', dev: PM12 }, t);
   assert.equal(seen.calls, 3);
 });
@@ -555,8 +512,6 @@ test('the instant results can be fetched on their own, without AI and without us
   assert.equal((await app.call('POST', '/search', { q: 'x' })).status, 401);
 });
 
-/* ------------------------------------------------------------------ interpreting data */
-
 const LOG = `2026-11-10 08:14:02 INFO  PSU 5V rail 4.61V
 2026-11-10 08:14:03 ERROR COMM timeout board=PSU
 2026-11-10 08:14:03 ERROR E21
@@ -571,7 +526,6 @@ test('an attached log is read at once: its codes are explained from the manual a
   const app = await makeApp(service);
   const t = await proUser(app, 'log@example.com');
   const file = { name: 'servis.log', mediaType: 'text/plain', data: Buffer.from(LOG).toString('base64') };
-  // Nothing typed about a code: the codes come from the file alone.
   const r = await app.stream('/diagnose', { q: 'Cihaz arada bir kapanıyor', dev: PM12, file }, t);
   const quick = r.events[0].quick;
   assert.deepEqual(quick.data.codes.map((c: any) => [c.code, c.count]), [['E21', 2], ['E24', 1]]);
@@ -589,18 +543,16 @@ test('an attached log is read at once: its codes are explained from the manual a
   assert.match(prompt.system, /"findings": interpret the data/);
   assert.match(prompt.system, /<data_summary> was computed by the app/);
 
-  // The figures are kept with the record so the summary is there when it is reopened; nothing quoted from the file is.
   const item = r.events[r.events.length - 1].item;
   assert.equal(item.data.codes[0].code, 'E21');
   assert.equal(item.data.series[0].min, 4.52);
-  const twice = { ...file, data: Buffer.from(LOG + LOG).toString('base64') }; // now every message repeats
+  const twice = { ...file, data: Buffer.from(LOG + LOG).toString('base64') };
   const again = await app.stream('/diagnose', { q: 'Cihaz arada bir kapanıyor, günlük uzun', dev: PM12, file: twice }, t);
   assert.ok(again.events[0].quick.data.repeated.length > 0, 'the live summary quotes the most repeated messages');
   assert.deepEqual(again.events[again.events.length - 1].item.data.repeated, [], 'the stored one does not');
   assert.equal(JSON.stringify(app.store.db).includes('COMM timeout'), false, 'no line of the file is stored');
   assert.match(prompt.system, /Never repeat personal data about patients or staff/);
 
-  // Without AI on the server the summary and the code meanings are still the answer.
   const off = await makeApp();
   const t2 = await off.register('log2@example.com');
   const noAi = await off.call('POST', '/diagnose', { q: '', dev: PM12, file }, t2);
@@ -633,7 +585,6 @@ test('a value measured at a step is judged against the expected value and reache
   const other = await app.register('read2@example.com');
   assert.equal((await put(0, '5 V', other)).status, 404, 'only the owner\'s record');
 
-  // Readings are kept with the record and handed to the AI with every follow-up question.
   await put(0, '4,6 V');
   const history = (await app.call('GET', '/history', undefined, t)).json.items[0];
   assert.deepEqual(history.readings['0'], { value: '4,6 V', status: 'low', deviation: -8 });
@@ -645,7 +596,6 @@ test('a value measured at a step is judged against the expected value and reache
   await app.call('POST', `/history/${id}/follow-up`, { q: 'Sırada ne yapmalıyım?' }, t);
   assert.deepEqual(seen.followUps, ['Sırada ne yapmalıyım?']);
 
-  // An empty value removes the reading.
   assert.equal((await put(0, '')).json.reading, null);
   assert.equal((await app.call('GET', '/history', undefined, t)).json.items[0].readings['0'], undefined);
 });

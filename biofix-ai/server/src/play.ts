@@ -1,23 +1,19 @@
-// Google Play Developer API client: server-side verification of purchases made in the app.
-// Docs: https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2
-//       https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products
 import fs from 'node:fs';
 import { GoogleAuth } from 'google-auth-library';
 
 export interface PlaySubscription {
-  state: string;            // SUBSCRIPTION_STATE_*
+  state: string;
   productId: string;
   basePlanId: string;
-  expiresAt: string;        // RFC 3339
+  expiresAt: string;
   autoRenew: boolean;
   acknowledged: boolean;
-  /** The app account the purchase was started for (obfuscatedAccountId), when Play reports it. */
   accountId: string | null;
   orderId: string;
 }
 
 export interface PlayProductPurchase {
-  purchased: boolean;       // false while pending or after cancellation
+  purchased: boolean;
   orderId: string;
   accountId: string | null;
   quantity: number;
@@ -25,7 +21,6 @@ export interface PlayProductPurchase {
 
 export interface PlayClient {
   readonly packageName: string;
-  /** Returns null when Play does not know the token. Throws on network/permission problems. */
   getSubscription(token: string): Promise<PlaySubscription | null>;
   acknowledgeSubscription(productId: string, token: string): Promise<void>;
   getProduct(productId: string, token: string): Promise<PlayProductPurchase | null>;
@@ -46,7 +41,7 @@ interface SubscriptionPurchaseV2 {
 }
 
 interface ProductPurchase {
-  purchaseState?: number;   // 0 purchased, 1 canceled, 2 pending
+  purchaseState?: number;
   orderId?: string;
   obfuscatedExternalAccountId?: string;
   quantity?: number;
@@ -55,7 +50,6 @@ interface ProductPurchase {
 const statusOf = (e: unknown): number =>
   Number((e as { status?: number; response?: { status?: number } })?.status ?? (e as { response?: { status?: number } })?.response?.status ?? 0);
 
-/** Builds the client from env, or returns null when Google Play is not configured. */
 export function createPlayClient(): PlayClient | null {
   const packageName = process.env.GOOGLE_PLAY_PACKAGE;
   const inline = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
@@ -70,7 +64,6 @@ export function createPlayClient(): PlayClient | null {
     try {
       return (await auth.request<T>({ url, method: 'GET' })).data;
     } catch (e) {
-      // 400/404/410: the token is malformed, unknown, or too old — i.e. not a valid purchase.
       if ([400, 404, 410].includes(statusOf(e))) return null;
       throw e;
     }

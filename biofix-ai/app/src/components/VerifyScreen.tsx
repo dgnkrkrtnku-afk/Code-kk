@@ -6,10 +6,6 @@ import type { Me } from '../lib/types';
 import { Icon } from './icons';
 import { Btn, Card, Input, P, WarnBox } from './ui';
 
-/**
- * Shown after sign-up (and after signing in to an account that never finished it): the user proves
- * the address is theirs by typing the code we e-mailed. Nothing else in the app is reachable until then.
- */
 export function VerifyScreen() {
   const { c, t, me, setMe, api, signOut, errText, toast } = useApp();
   const insets = useSafeAreaInsets();

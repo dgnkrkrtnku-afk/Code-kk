@@ -19,7 +19,6 @@ test('every prefix of a JSON document parses to a growing, never-wrong value', (
     if (v === undefined) continue;
     parsedSome++;
     assert.equal(typeof v, 'object');
-    // Strings only ever grow and are always a prefix of the final value.
     if (typeof v.summary === 'string') {
       assert.ok(full.summary.startsWith(v.summary), `prefix at ${i}: ${JSON.stringify(v.summary)}`);
       assert.ok(v.summary.length >= lastSummary.length);

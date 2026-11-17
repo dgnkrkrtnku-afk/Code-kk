@@ -18,7 +18,6 @@ export default function Solutions() {
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
 
-  // Deep links from other screens ("See solutions", after teaching).
   useEffect(() => {
     if (params.tab) setTab(params.tab);
     if (params.q !== undefined) { setQ(params.q); setDebounced(params.q); }

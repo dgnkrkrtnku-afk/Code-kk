@@ -6,7 +6,6 @@ import { useApp } from '../lib/app-context';
 import { pickImage } from '../lib/media';
 import type { ImagePayload, Me, SolutionView } from '../lib/types';
 
-/** "Teach a solution" form. Prefilled from the assistant (device + fault). */
 export default function Teach() {
   const p = useLocalSearchParams<{ dev?: string; q?: string }>();
   const { t, api, setMe, toast, errText, bump } = useApp();

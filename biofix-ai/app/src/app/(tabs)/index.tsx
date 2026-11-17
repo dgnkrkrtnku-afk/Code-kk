@@ -12,7 +12,6 @@ import { MONO } from '../../lib/theme';
 import type { DeviceLabel, Diagnosis, FilePayload, HistoryItem, ImagePayload, Quick, QuickList } from '../../lib/types';
 
 const MAX_PHOTOS = 4;
-/** Failures that are worth trying again as they are: a busy service, a dropped connection, a garbled answer. */
 const TRANSIENT = new Set(['busy', 'timeout', 'network', 'rate_limited', 'invalid_json', 'generic', 'slow_down']);
 
 export default function Assistant() {
@@ -25,11 +24,10 @@ export default function Assistant() {
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [err, setErr] = useState('');
-  const [quick, setQuick] = useState<Quick | null>(null);     // instant matches, before any AI
-  const [partial, setPartial] = useState<Diagnosis | null>(null); // the AI answer while it is being written
-  const [cur, setCur] = useState<HistoryItem | null>(null);   // the finished, saved diagnosis
-  const [aiOff, setAiOff] = useState(false);                   // the answer was instant results only
-  // The AI could not answer; the instant results stay on screen. 'retry': trying again may well work.
+  const [quick, setQuick] = useState<Quick | null>(null);
+  const [partial, setPartial] = useState<Diagnosis | null>(null);
+  const [cur, setCur] = useState<HistoryItem | null>(null);
+  const [aiOff, setAiOff] = useState(false);
   const [failed, setFailed] = useState<'' | 'retry' | 'final'>('');
   const [shortcuts, setShortcuts] = useState<QuickList | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -40,15 +38,13 @@ export default function Assistant() {
       const [d, h] = await Promise.all([api.get<{ devices: string[] }>('/devices'), api.get<{ items: HistoryItem[] }>('/history')]);
       setDevices(d.devices);
       setHistory(h.items);
-    } catch { /* the status line shows connection problems */ }
+    } catch { }
   }, [api]);
-  // `version` changes when something was added elsewhere in the app (a manual, a taught solution).
   useEffect(() => { load(); }, [load, me?.user.id, version]);
 
-  // Shortcuts for the selected device: faults others solved on it, and its error codes.
   const shortcutsFor = useRef('');
   useEffect(() => {
-    if (shortcutsFor.current !== dev) setShortcuts(null); // another device: the old chips would be wrong
+    if (shortcutsFor.current !== dev) setShortcuts(null);
     shortcutsFor.current = dev;
     if (!dev) return;
     let alive = true;
@@ -60,7 +56,6 @@ export default function Assistant() {
   const status = !me
     ? { dot: c.muted, text: t('a_ai_wait') }
     : me.ai ? { dot: c.ok, text: t('a_ai_ok') } : { dot: c.warn, text: t('a_ai_none') };
-  /** Photos and files are read by the AI, on plans that include it. */
   const canAttach = () => {
     if (plan?.photo) return true;
     toast(t('e_photo_plan'));
@@ -92,7 +87,6 @@ export default function Assistant() {
     }
   }
 
-  /** Photograph the device label and let the AI pick the device, instead of scrolling through the list. */
   async function scanLabel() {
     try {
       const img = await pickImage('camera', 1600);
@@ -110,7 +104,6 @@ export default function Assistant() {
     }
   }
 
-  /** `fresh`: ask the AI again even when a stored answer exists. */
   async function solve(text = q, fresh = false) {
     setErr('');
     if (!text.trim() && !photos.length && !file) { toast(t('a_need')); return; }
@@ -118,12 +111,10 @@ export default function Assistant() {
     setBusy(true); setQuick(null); setPartial(null); setCur(null); setAiOff(false); setFailed('');
     const ctl = new AbortController();
     ctlRef.current = ctl;
-    // Photos and files take time to upload on a mobile connection. What the manuals and other technicians
-    // already say needs none of that: ask for it separately so it is on screen while the upload runs.
     if (photos.length || file) {
       api.post<{ quick: Quick }>('/search', { q: text, dev }, ctl.signal)
         .then((r) => { if (!ctl.signal.aborted) setQuick((now) => now ?? r.quick); })
-        .catch(() => { /* the full answer brings the instant results too */ });
+        .catch(() => { });
     }
     try {
       await api.stream('/diagnose', {
@@ -139,7 +130,6 @@ export default function Assistant() {
             const item = e.item;
             setCur(item);
             setHistory((h) => [item, ...h.filter((x) => x.id !== item.id)]);
-            // The saved record says what was attached; the next fault must not silently carry these along.
             setPhotos([]); setFile(null);
           } else setAiOff(true);
         }
@@ -150,21 +140,17 @@ export default function Assistant() {
       setPartial(null);
       if (code !== 'cancelled') {
         setErr(code === 'quota' ? t('a_limit') : errText(e));
-        // Whatever was found without AI is still an answer: keep it on screen, in full.
         setFailed(code && TRANSIENT.has(code) ? 'retry' : 'final');
       }
     } finally {
-      ctl.abort(); // ends the separate search too, if it is still running
+      ctl.abort();
       setBusy(false);
       if (ctlRef.current === ctl) ctlRef.current = null;
     }
   }
 
-  // Right after an answer the live summary is still at hand (it also quotes the most repeated messages);
-  // a record reopened later has the figures that were kept with it.
   const shownData = hasData(quick?.data) ? quick?.data : cur?.data;
 
-  /** A shortcut chip: fill in the fault and look it up straight away. */
   const run = (text: string) => { setQ(text); void solve(text); };
   const teachFrom = () => router.push({ pathname: '/teach', params: { dev, q } });
   const deviceOptions = [
@@ -269,7 +255,6 @@ export default function Assistant() {
         </View>
       ) : null}
 
-      {/* 1. Instant: what the manuals and other technicians already say. */}
       {busy && !quick ? (
         <Card accent={c.cyan}><Row><ActivityIndicator size="small" color={c.cyan} /><P bold>{t('loading')}</P></Row></Card>
       ) : null}
@@ -280,11 +265,9 @@ export default function Assistant() {
           {aiOff ? <TeachCta onTeach={teachFrom} /> : null}
         </>
       ) : null}
-      {/* With the finished report: what the attached data contains, and what the manual says about its codes. */}
       {cur && hasData(shownData) ? <DataCard data={shownData} /> : null}
       {cur?.codes?.length ? <CodeCards codes={cur.codes} /> : null}
 
-      {/* 2. The AI diagnosis, shown while it is written and then as the saved record. */}
       {busy && quick && !partial && me?.ai ? (
         <Card accent={c.cyan}>
           <Row><ActivityIndicator size="small" color={c.cyan} /><P bold>{t('a_ai_writing')}</P></Row>

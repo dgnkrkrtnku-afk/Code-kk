@@ -1,5 +1,3 @@
-// Shared test setup: a server per test group with fakes for everything outside this process
-// (e-mail, Google Play, the AI).
 import { after } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -14,16 +12,15 @@ import type { Diagnosis, Solution } from '../src/types.js';
 delete process.env.ANTHROPIC_API_KEY;
 process.env.ADMIN_TOKEN = 'test-admin-token-0123456789abcdef';
 process.env.AUDIT_LOG = 'off';
-process.env.DEMO_PAYMENTS = 'true'; // the tests exercise the demo purchase paths too
+process.env.DEMO_PAYMENTS = 'true';
 export const ADMIN = { 'x-admin-token': 'test-admin-token-0123456789abcdef' };
 
 const servers: Server[] = [];
 after(() => servers.forEach((s) => s.close()));
 
-/** Each test group gets its own server, store and rate limiter. */
 export async function makeApp(ai?: AiService, store = new Store(null), play: PlayClient | null = null, mail?: Mailer) {
-  const codes = new Map<string, string>();  // latest verification code per mailbox
-  const resets = new Map<string, string>(); // latest password reset code per mailbox
+  const codes = new Map<string, string>();
+  const resets = new Map<string, string>();
   const mailer: Mailer = mail ?? {
     enabled: true,
     async sendVerifyCode(to, code) { codes.set(to, code); },
@@ -41,10 +38,9 @@ export async function makeApp(ai?: AiService, store = new Store(null), play: Pla
     });
     const text = await res.text();
     let json: any = null;
-    try { json = text ? JSON.parse(text) : null; } catch { /* not json */ }
+    try { json = text ? JSON.parse(text) : null; } catch { }
     return { status: res.status, json, headers: res.headers, text };
   }
-  /** A streamed request: returns every line the server wrote, in order. */
   async function stream(p: string, body: unknown, token: string, signal?: AbortSignal) {
     const res = await fetch(base + p, {
       method: 'POST', signal,
@@ -55,10 +51,8 @@ export async function makeApp(ai?: AiService, store = new Store(null), play: Pla
     const events = text.split('\n').filter(Boolean).map((l) => JSON.parse(l) as any);
     return { status: res.status, type: res.headers.get('content-type') || '', events };
   }
-  /** Register without confirming the address. */
   const signUp = (email: string, name = 'Test User', password = 'correct horse') =>
     call('POST', '/auth/register', { email, password, name });
-  /** Register and confirm the e-mailed code; returns the session token. */
   const register = async (email: string, name = 'Test User', password = 'correct horse') => {
     const r = await signUp(email, name, password);
     await call('POST', '/auth/verify', { code: codes.get(email.trim().toLowerCase()) }, r.json.token);
@@ -73,18 +67,14 @@ export const diagnosis: Diagnosis = {
 };
 
 interface FakeOptions {
-  /** Solutions the pre-check should flag as dangerous. */
   flag?: (s: Solution) => boolean;
   fail?: () => boolean;
   delayMs?: number;
-  /** Intermediate states reported through onPartial before the answer completes. */
   partials?: Partial<Diagnosis>[];
-  /** Never answer; finish only when the request is aborted. */
   hang?: boolean;
   label?: DeviceLabel;
 }
 
-/** A fake AI that records what it was asked and can be told to flag solutions, fail, stream or hang. */
 export function fakeAi(opts: FakeOptions = {}) {
   const seen = {
     calls: 0, solutions: [] as string[][], inputs: [] as DiagnoseInput[], aborted: 0,

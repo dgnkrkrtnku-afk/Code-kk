@@ -7,19 +7,19 @@ sahadaki kullanıcıların öğrettiği çözümleri tarayıp önce saniyesinde 
 içeren bir iş föyü üretir. Eklenen günlük ve ölçüm tablolarını yorumlar; adımlarda ölçülen değerleri
 kılavuzdaki beklenen değerle karşılaştırır.
 
-Bu klasör, claude.ai'daki HTML prototipinin gerçek bir mobil uygulamaya dönüştürülmüş halidir.
+Bu klasörde mobil uygulama, API sunucusu ve kurulum belgeleri bulunur.
 
 ```
 biofix-ai/
-  app/      Expo (React Native) mobil uygulama — Android, iOS ve web
-  server/   Node.js API sunucusu — hesaplar, bilgi bankası, ödeme doğrulama, Claude API çağrıları
+  app/      Expo (React Native) mobil uygulama: Android, iOS ve web
+  server/   Node.js API sunucusu: hesaplar, bilgi bankası, ödeme doğrulama, Claude API çağrıları
   docs/     Güvenlik ve Google Play kurulum belgeleri
 ```
 
 Diğer belgeler:
 
-* [docs/GUVENLIK.md](docs/GUVENLIK.md) — alınan güvenlik önlemleri, saklanan veriler, yayın öncesi kontrol listesi
-* [docs/GOOGLE-PLAY.md](docs/GOOGLE-PLAY.md) — Google Play ödemelerini açmak için adım adım kurulum
+* [docs/GUVENLIK.md](docs/GUVENLIK.md): alınan güvenlik önlemleri, saklanan veriler, yayın öncesi kontrol listesi
+* [docs/GOOGLE-PLAY.md](docs/GOOGLE-PLAY.md): Google Play ödemelerini açmak için adım adım kurulum
 
 ## Mimari
 
@@ -125,7 +125,7 @@ Kayıt olurken uygulama 6 haneli doğrulama kodu ister. Yerel denemede kod, sunu
 sunucu kayıt kabul etmez; çünkü kodu gönderemeyeceği bir hesabı açmaz.)
 
 ```bash
-npm start     # http://localhost:8787 — açılışta hangi ayarların açık olduğunu ve güvenlik notlarını yazar
+npm start     # http://localhost:8787, açılışta hangi ayarların açık olduğunu ve güvenlik notlarını yazar
 npm test      # giriş, e-posta doğrulama, ödeme doğrulama, güvenlik, arama ve asistan testleri
 ```
 
@@ -203,7 +203,7 @@ Yapay zekâ kullanımı Anthropic'e, okunan ve yazılan metin miktarına göre �
 Kayıtlı yanıtlar, yüklemeyi beklemeyen hızlı sonuçlar ve fotoğrafsız listeler gibi düzenler her zaman
 açıktır ve yanıtın içeriğini değiştirmez. `BIOFIX_EFFORT` (düşük ayarlar), `BIOFIX_MODEL` ve
 `BIOFIX_LIGHT_MODEL` ise hızı kalite karşılığında, `BIOFIX_SPEED` para karşılığında artırır; bu ayarların
-yanıt kalitesine etkisi bu uygulama için **ölçülmedi** (geliştirme ortamında API anahtarı yoktu). Açmadan
+yanıt kalitesine etkisi henüz **ölçülmedi**. Açmadan
 önce kendi arıza örneklerinle eski ve yeni yanıtları yan yana karşılaştır.
 
 Maliyeti en çok etkileyenler: arızaya eklenen PDF ve fotoğraflar, taranmış manuellerin AI ile okunması
@@ -217,10 +217,9 @@ arızada nadiren olabilir) istek, API'nin önerdiği yedek modelde kendiliğinde
 
 * **iOS ödemeleri yok.** App Store'da satış için Apple'ın kendi ödeme sistemi ayrıca eklenmeli.
 * **İki adımlı giriş yok.** (E-posta adresi kayıtta kodla doğrulanıyor; girişte ikinci bir adım istenmiyor.)
-* **AI çağrıları gerçek anahtarla denenmedi.** Geliştirme ortamında Claude API anahtarı yoktu; teşhis,
-  etiket okuma, PDF okuma ve dizinleme otomatik testlerde ve tarayıcı denemesinde yapay zekânın yerine
-  geçen bir taklitle sınandı. Anahtarı ekledikten sonra ilk iş olarak bir arıza çözdür, bir etiket
-  okut ve taranmış birkaç sayfalık bir PDF yükle.
+* **AI çağrıları henüz gerçek API anahtarıyla denenmedi.** Teşhis, etiket okuma, PDF okuma ve dizinleme
+  şimdilik otomatik testlerde sahte bir AI servisiyle sınanıyor. Anahtarı ekledikten sonra ilk iş olarak
+  bir arıza çözdür, bir etiket okut ve taranmış birkaç sayfalık bir PDF yükle.
 * **Veriler tek bir JSON dosyasında.** Pilot için yeterli; çok kullanıcılı yayında gerçek bir veritabanına
   taşınmalı (`server/src/store.ts` arkasındaki işlevler aynı kalabilir).
 * **Teklif istekleri** kullanıcının hesabına kaydediliyor; satıcıya e-posta/uygulama içi mesaj olarak iletilmiyor.

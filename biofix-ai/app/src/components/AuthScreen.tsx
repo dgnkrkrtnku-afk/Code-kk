@@ -8,7 +8,6 @@ import { Btn, Card, Details, Input, P, WarnBox } from './ui';
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
 
-/** Shown instead of the app while nobody is signed in. */
 export function AuthScreen() {
   const { c, t, s, update, api, signIn, errText, toast } = useApp();
   const insets = useSafeAreaInsets();

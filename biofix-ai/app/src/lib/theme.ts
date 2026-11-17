@@ -1,4 +1,3 @@
-// Colour tokens ported from the prototype (light, true-black dark, high contrast).
 export interface Colors {
   bg: string; surface: string; sunk: string; line: string; ink: string; muted: string;
   navy: string; onNavy: string; cyan: string; cyanSoft: string;
